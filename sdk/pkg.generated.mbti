@@ -1,0 +1,71 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/sdk"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Difficulty {
+  Beginner
+  Intermediate
+  Hard
+  Master
+}
+pub fn Difficulty::name(Self) -> String
+pub fn Difficulty::to_engine(Self, seed? : UInt64, top_k? : Int32) -> @baselines.EngineKind
+
+pub struct GameSession[G] {
+  states : Array[G]
+  records : Array[MoveRecord]
+  mut cursor : Int32
+}
+pub fn[G : @core.EvaluatableGame] GameSession::ai_move(Self[G], @baselines.EngineKind) -> Result[(MoveRecord, @core.SearchResult), SessionError]
+pub fn[G : @core.EvaluatableGame] GameSession::ai_move_by_difficulty(Self[G], Difficulty, seed? : UInt64, top_k? : Int32) -> Result[(MoveRecord, @core.SearchResult), SessionError]
+pub fn[G] GameSession::can_redo(Self[G]) -> Bool
+pub fn[G] GameSession::can_undo(Self[G]) -> Bool
+pub fn[G] GameSession::current(Self[G]) -> G
+pub fn[G : @core.EvaluatableGame] GameSession::hint(Self[G], @baselines.EngineKind) -> @core.SearchResult
+pub fn[G : @core.EvaluatableGame] GameSession::hint_by_difficulty(Self[G], Difficulty, seed? : UInt64, top_k? : Int32) -> @core.SearchResult
+pub fn[G] GameSession::history(Self[G]) -> Array[MoveRecord]
+pub fn[G : @core.BoardGame] GameSession::legal_moves(Self[G]) -> Array[@core.Action]
+pub fn[G : @core.BoardGame] GameSession::legal_notations(Self[G]) -> Array[String]
+pub fn[G] GameSession::new(G) -> Self[G]
+pub fn[G : @core.BoardGame] GameSession::outcome(Self[G]) -> @core.GameOutcome
+pub fn[G : @core.BoardGame] GameSession::play_action(Self[G], @core.Action) -> Result[MoveRecord, SessionError]
+pub fn[G : @core.BoardGame] GameSession::play_notation(Self[G], String) -> Result[MoveRecord, SessionError]
+pub fn[G] GameSession::ply_count(Self[G]) -> Int32
+pub fn[G] GameSession::redo(Self[G]) -> Result[G, SessionError]
+pub fn[G : @core.BoardGame] GameSession::repetition_count(Self[G]) -> Int32
+pub fn[G : @core.BoardGame] GameSession::side_to_move(Self[G]) -> @core.Side
+pub fn[G] GameSession::undo(Self[G]) -> Result[G, SessionError]
+pub fn[G] GameSession::undo_turn(Self[G]) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoveRecord {
+  ply : Int32
+  side : @core.Side
+  action : @core.Action
+  notation : String
+  position_hash : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionError {
+  GameAlreadyOver
+  IllegalMove(String)
+  NothingToUndo
+  NothingToRedo
+  EngineReturnedNoMove
+}
+
+// Type aliases
+
+// Traits
