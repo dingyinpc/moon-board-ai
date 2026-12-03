@@ -21,6 +21,7 @@ pub struct ChessGame {
   rep_hashes : Array[UInt64]
 }
 pub fn ChessGame::apply_move(Self, @core.Action) -> Self
+pub fn ChessGame::evaluate(Self) -> Int32
 pub fn ChessGame::format_move(Self, @core.Action) -> String
 pub fn ChessGame::from_fen(String) -> Result[Self, String]
 pub fn ChessGame::fullmove_number(Self) -> Int32
@@ -28,6 +29,7 @@ pub fn ChessGame::halfmove_clock(Self) -> Int32
 pub fn ChessGame::in_check(Self) -> Bool
 pub fn ChessGame::is_insufficient_material(Self) -> Bool
 pub fn ChessGame::legal_moves(Self) -> Array[@core.Action]
+pub fn ChessGame::move_priority(Self, @core.Action) -> Int32
 pub fn ChessGame::outcome(Self) -> @core.GameOutcome
 pub fn ChessGame::parse_move(Self, String) -> @core.Action?
 pub fn ChessGame::position(Self) -> @moonchess.Position
@@ -37,8 +39,10 @@ pub fn ChessGame::render_unicode(Self) -> String
 pub fn ChessGame::repetition_count(Self) -> Int32
 pub fn ChessGame::side_to_move(Self) -> @core.Side
 pub fn ChessGame::startpos() -> Self
+pub fn ChessGame::tactical_moves(Self) -> Array[@core.Action]
 pub fn ChessGame::to_fen(Self) -> String
 pub impl @core.BoardGame for ChessGame
+pub impl @core.EvaluatableGame for ChessGame
 
 // Type aliases
 

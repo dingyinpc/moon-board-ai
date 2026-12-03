@@ -3,3 +3,9 @@ import {
   "dingyinpc/moon-board-ai/core",
   "moonbitlang/core/debug",
 }
+
+import {
+  "dingyinpc/moon-board-ai/search/alphabeta",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "dingyinpc/moon-board-ai/search/mcts",
+} for "test"
