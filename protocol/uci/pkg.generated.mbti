@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/protocol/uci"
+
+import {
+  "dingyinpc/moon-board-ai/games/chess",
+  "dingyinpc/moon-board-ai/search/alphabeta",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct UciSession {
+  mut game : @chess.ChessGame
+  mut ab_engine : @alphabeta.AlphaBetaEngine
+  mut default_depth : Int32
+  mut engine_mode : String
+  mut mcts_sims : Int32
+}
+pub fn UciSession::current_fen(Self) -> String
+pub fn UciSession::handle_line(Self, String) -> (Array[String], Bool)
+pub fn UciSession::new(default_depth? : Int32, mcts_sims? : Int32) -> Self
+
+// Type aliases
+
+// Traits
