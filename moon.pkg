@@ -1,0 +1,14 @@
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/games/chess",
+  "dingyinpc/moon-board-ai/games/gomoku",
+  "dingyinpc/moon-board-ai/protocol/uci",
+  "dingyinpc/moon-board-ai/sdk",
+  "dingyinpc/moon-board-ai/search/alphabeta",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "dingyinpc/moon-board-ai/search/mcts",
+}
+
+import {
+  "dingyinpc/moon-board-ai" @board_ai,
+} for "test"

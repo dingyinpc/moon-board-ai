@@ -1,0 +1,180 @@
+///|
+fn format_score(score : Int32) -> String {
+  match @core.mate_in_moves(score) {
+    Some(m) => if m > 0 { "Mate in +\{m}" } else { "Mated in \{m}" }
+    None => "\{score} cp"
+  }
+}
+
+///|
+fn print_search_report(title : String, res : @core.SearchResult) -> Unit {
+  println("=== \{title} ===")
+  println("Best Move : \{res.best_notation} (\{format_score(res.score)})")
+  let pv_buf = StringBuilder()
+  for i in 0..<res.pv_notations.length() {
+    if i > 0 {
+      pv_buf.write_string(" ")
+    }
+    pv_buf.write_string(res.pv_notations[i])
+  }
+  println("PV Line   : \{pv_buf.to_string()}")
+  println(
+    "Stats     : depth=\{res.stats.completed_depth}, nodes=\{res.stats.nodes}, qnodes=\{res.stats.qnodes}, tt_hits=\{res.stats.tt_hits}, tt_cutoffs=\{res.stats.tt_cutoffs}, sims=\{res.stats.simulations}",
+  )
+  println("Top-K Candidates:")
+  for i in 0..<res.top_moves.length() {
+    let m = res.top_moves[i]
+    println(
+      "  #\{i + 1} \{m.notation}  score=\{format_score(m.score)}  visits=\{m.visits}",
+    )
+  }
+  println("")
+}
+
+///|
+fn parse_int_arg(s : String, fallback : Int32) -> Int32 {
+  if s.length() == 0 {
+    return fallback
+  }
+  let mut val = 0
+  for ch in s {
+    let d = ch.to_int() - '0'.to_int()
+    if d < 0 || d > 9 {
+      return fallback
+    }
+    val = val * 10 + d
+  }
+  if val < 1 {
+    fallback
+  } else {
+    val
+  }
+}
+
+///|
+fn run_chess_showcase() -> Unit {
+  println("moon-board-ai | International Chess Showcase\n")
+  // 1. Forced Mate in 2
+  let m2_fen = "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1"
+  match @chess.ChessGame::from_fen(m2_fen) {
+    Ok(g) => {
+      println(g.render())
+      let res = @board_ai.search_best(
+        g,
+        @board_ai.alphabeta_engine(max_depth=4, top_k=3),
+      )
+      print_search_report("Chess Forced Mate-in-2 (FEN: \{m2_fen})", res)
+    }
+    Err(e) => println("FEN error: \{e}")
+  }
+  // 2. Quiescence Search Queen Trap Verification
+  let trap_fen = "4k3/8/2p5/3p4/3Q4/8/8/4K3 w - - 0 1"
+  match @chess.ChessGame::from_fen(trap_fen) {
+    Ok(g) => {
+      let res = @board_ai.search_best(
+        g,
+        @board_ai.alphabeta_engine(max_depth=2, top_k=3),
+      )
+      print_search_report("Chess Quiescence Trap Avoidance (depth=2)", res)
+    }
+    Err(e) => println("FEN error: \{e}")
+  }
+}
+
+///|
+fn run_gomoku_showcase() -> Unit {
+  println("moon-board-ai | Gomoku 15x15 Showcase\n")
+  let session = @board_ai.new_gomoku_session(size=15)
+  let opening = ["h8", "h9", "i8", "i9", "j8", "j9"]
+  for mv in opening {
+    ignore(session.play_notation(mv))
+  }
+  println(session.current().render())
+  let hint_ab = session.hint(@board_ai.alphabeta_engine(max_depth=2, top_k=3))
+  print_search_report("Gomoku AlphaBeta(d=2) Top-3 Hints", hint_ab)
+  let hint_mcts = session.hint(
+    @board_ai.mcts_engine(simulations=80, max_rollout_steps=30, seed=7UL),
+  )
+  print_search_report("Gomoku MCTS(80 sims) Top-3 Hints", hint_mcts)
+  ignore(session.ai_move_by_difficulty(@sdk.Difficulty::Hard))
+  println("After AI Move (\{session.ply_count()} plies played):")
+  println(session.current().render())
+}
+
+///|
+fn run_fen_analyzer(fen : String, depth : Int32) -> Unit {
+  match @chess.ChessGame::from_fen(fen) {
+    Ok(g) => {
+      println(g.render())
+      println("FEN: \{g.to_fen()}\n")
+      let res = @board_ai.search_best(
+        g,
+        @board_ai.alphabeta_engine(max_depth=depth, top_k=3),
+      )
+      print_search_report("Chess FEN Analysis (depth=\{depth})", res)
+    }
+    Err(e) => println("Invalid FEN: \{e}")
+  }
+}
+
+///|
+fn run_uci_demo() -> Unit {
+  println("moon-board-ai | Lightweight UCI Protocol Transcript\n")
+  let uci = @board_ai.new_uci_session(default_depth=2)
+  let script = [
+    "uci", "isready", "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "go depth 2",
+    "position startpos moves e2e4 e7e5 g1f3", "go depth 2", "quit",
+  ]
+  for cmd in script {
+    println("> \{cmd}")
+    let (lines, should_quit) = uci.handle_line(cmd)
+    for out in lines {
+      println("< \{out}")
+    }
+    if should_quit {
+      break
+    }
+  }
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() <= 1 {
+    run_chess_showcase()
+    run_gomoku_showcase()
+    run_uci_demo()
+    return
+  }
+  match args[1] {
+    "chess" => run_chess_showcase()
+    "gomoku" => run_gomoku_showcase()
+    "uci-demo" => run_uci_demo()
+    "fen" =>
+      if args.length() >= 3 {
+        let depth = if args.length() >= 4 {
+          parse_int_arg(args[3], 3)
+        } else {
+          3
+        }
+        run_fen_analyzer(args[2], depth)
+      } else {
+        println("Usage: moon run cmd/cli -- fen \"<FEN>\" [depth]")
+      }
+    _ => {
+      println("moon-board-ai CLI")
+      println("Commands:")
+      println("  moon run cmd/cli                      Run all showcases")
+      println(
+        "  moon run cmd/cli -- chess             Run Chess tactical showcase",
+      )
+      println("  moon run cmd/cli -- gomoku            Run Gomoku AI showcase")
+      println(
+        "  moon run cmd/cli -- fen \"<FEN>\" [d]   Analyze a Chess FEN position",
+      )
+      println(
+        "  moon run cmd/cli -- uci-demo          Run scripted UCI protocol transcript",
+      )
+    }
+  }
+}

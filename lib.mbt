@@ -1,0 +1,99 @@
+///|
+/// Creates a new Gomoku game session (default `15x15` board with radius-2 candidate pruning).
+pub fn new_gomoku_session(
+  size~ : Int32 = 15,
+  candidate_radius~ : Int32 = 2,
+) -> @sdk.GameSession[@gomoku.GomokuGame] {
+  @sdk.GameSession::new(@gomoku.GomokuGame::new(size~, candidate_radius~))
+}
+
+///|
+/// Creates a new International Chess session from the standard starting position.
+pub fn new_chess_session() -> @sdk.GameSession[@chess.ChessGame] {
+  @sdk.GameSession::new(@chess.ChessGame::startpos())
+}
+
+///|
+/// Creates an International Chess session initialized from a standard FEN string.
+pub fn chess_session_from_fen(
+  fen : String,
+) -> Result[@sdk.GameSession[@chess.ChessGame], String] {
+  match @chess.ChessGame::from_fen(fen) {
+    Ok(g) => Ok(@sdk.GameSession::new(g))
+    Err(e) => Err(e)
+  }
+}
+
+///|
+/// Creates a lightweight UCI protocol session for International Chess.
+pub fn new_uci_session(
+  default_depth~ : Int32 = 3,
+  mcts_sims~ : Int32 = 300,
+) -> @uci.UciSession {
+  @uci.UciSession::new(default_depth~, mcts_sims~)
+}
+
+///|
+/// Convenience constructor for an Alpha-Beta engine configuration.
+pub fn alphabeta_engine(
+  max_depth~ : Int32 = 3,
+  max_nodes~ : Int32 = 300000,
+  use_quiescence~ : Bool = true,
+  top_k~ : Int32 = 3,
+) -> @baselines.EngineKind {
+  @baselines.EngineKind::AlphaBeta(
+    @alphabeta.AlphaBetaConfig::new(
+      max_depth~,
+      max_nodes~,
+      use_quiescence~,
+      top_k~,
+    ),
+  )
+}
+
+///|
+/// Convenience constructor for a deterministic UCT MCTS engine configuration.
+pub fn mcts_engine(
+  simulations~ : Int32 = 300,
+  exploration_c~ : Double = 1.4142135623730951,
+  max_rollout_steps~ : Int32 = 80,
+  seed~ : UInt64 = 42UL,
+  top_k~ : Int32 = 3,
+) -> @baselines.EngineKind {
+  @baselines.EngineKind::Mcts(
+    @mcts.MctsConfig::new(
+      simulations~,
+      exploration_c~,
+      max_rollout_steps~,
+      seed~,
+      top_k~,
+    ),
+  )
+}
+
+///|
+/// Convenience constructor for a 1-ply Greedy engine configuration.
+pub fn greedy_engine(
+  noise_cp~ : Int32 = 0,
+  seed~ : UInt64 = 42UL,
+  top_k~ : Int32 = 3,
+) -> @baselines.EngineKind {
+  @baselines.EngineKind::Greedy(
+    @baselines.GreedyConfig::new(noise_cp~, seed~, top_k~),
+  )
+}
+
+///|
+/// Convenience constructor for a deterministic Random baseline engine.
+pub fn random_engine(seed~ : UInt64 = 42UL) -> @baselines.EngineKind {
+  @baselines.EngineKind::Random(@baselines.RandomConfig::new(seed~))
+}
+
+///|
+/// Runs any `@baselines.EngineKind` on any `@core.EvaluatableGame`.
+pub fn[G : @core.EvaluatableGame] search_best(
+  game : G,
+  engine : @baselines.EngineKind,
+) -> @core.SearchResult {
+  @baselines.search_best(game, engine)
+}

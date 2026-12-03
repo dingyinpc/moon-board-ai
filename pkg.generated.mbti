@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/games/chess",
+  "dingyinpc/moon-board-ai/games/gomoku",
+  "dingyinpc/moon-board-ai/protocol/uci",
+  "dingyinpc/moon-board-ai/sdk",
+  "dingyinpc/moon-board-ai/search/baselines",
+}
+
+// Values
+pub fn alphabeta_engine(max_depth? : Int32, max_nodes? : Int32, use_quiescence? : Bool, top_k? : Int32) -> @baselines.EngineKind
+
+pub fn chess_session_from_fen(String) -> Result[@sdk.GameSession[@chess.ChessGame], String]
+
+pub fn greedy_engine(noise_cp? : Int32, seed? : UInt64, top_k? : Int32) -> @baselines.EngineKind
+
+pub fn mcts_engine(simulations? : Int32, exploration_c? : Double, max_rollout_steps? : Int32, seed? : UInt64, top_k? : Int32) -> @baselines.EngineKind
+
+pub fn new_chess_session() -> @sdk.GameSession[@chess.ChessGame]
+
+pub fn new_gomoku_session(size? : Int32, candidate_radius? : Int32) -> @sdk.GameSession[@gomoku.GomokuGame]
+
+pub fn new_uci_session(default_depth? : Int32, mcts_sims? : Int32) -> @uci.UciSession
+
+pub fn random_engine(seed? : UInt64) -> @baselines.EngineKind
+
+pub fn[G : @core.EvaluatableGame] search_best(G, @baselines.EngineKind) -> @core.SearchResult
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

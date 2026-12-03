@@ -1,0 +1,9 @@
+import {
+  "dingyinpc/moon-board-ai" @board_ai,
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/games/chess",
+  "dingyinpc/moon-board-ai/sdk",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
