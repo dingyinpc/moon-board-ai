@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/search/baselines"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/search/alphabeta",
+  "dingyinpc/moon-board-ai/search/mcts",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[G : @core.EvaluatableGame] search_best(G, EngineKind) -> @core.SearchResult
+
+pub fn[G : @core.EvaluatableGame] search_greedy(G, config? : GreedyConfig) -> @core.SearchResult
+
+pub fn[G : @core.BoardGame] search_random(G, config? : RandomConfig) -> @core.SearchResult
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum EngineKind {
+  Random(RandomConfig)
+  Greedy(GreedyConfig)
+  AlphaBeta(@alphabeta.AlphaBetaConfig)
+  Mcts(@mcts.MctsConfig)
+}
+pub fn EngineKind::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GreedyConfig {
+  noise_cp : Int32
+  seed : UInt64
+  top_k : Int32
+}
+pub fn GreedyConfig::new(noise_cp? : Int32, seed? : UInt64, top_k? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RandomConfig {
+  seed : UInt64
+}
+pub fn RandomConfig::new(seed? : UInt64) -> Self
+
+// Type aliases
+
+// Traits
