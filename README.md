@@ -49,6 +49,9 @@ moon-board-ai/
 │   ├── uci/            # 国际象棋精简 UCI 协议处理器
 │   └── ucci/           # 中国象棋精简 UCCI 协议处理器
 ├── bridge/web/         # MoonBit foreign_library JS/ESM 桥接层
+├── bridge/stdio/       # MoonBit stdin/stdout 协议与外部裁判桥接层
+├── bin/                # 实时 UCI/UCCI 启动脚本与规则裁判进程
+├── tools/              # Python 外部 AI 对战裁判 (ai_duel.py) 与示例 Python Bot
 ├── web/                # 零构建浏览器三合一可视化对战与残局测评台
 ├── cmd/cli/            # CLI 演示、FEN/XiangqiFEN 残局求解、UCI/UCCI 与 Arena 跑分
 ├── lib.mbt             # 顶层门面便捷 API
@@ -114,7 +117,22 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 # Linux/macOS 可直接运行: node bin/moon-uci.mjs / node bin/moon-ucci.mjs
 ```
 
-### 4. 启动浏览器可视化对战台（零前端构建依赖）
+### 4. 让两个 Python AI 脚本互打评测（第三方裁判模式）
+
+无需安装任何第三方 Python 包，直接用内置裁判让两个 Python 脚本（或 Python 脚本 vs MoonBit 引擎）互下多局并自动统计胜率与 Elo 差：
+
+```powershell
+# 1) Python 贪心脚本 vs Python 随机脚本（国际象棋换先连打 4 局）
+python tools/ai_duel.py --game chess --bot-a "python tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python tools/bots/py_random_bot.py" --name-b PyRandom --games 4
+
+# 2) 让你的 Python 脚本挑战 MoonBit Alpha-Beta 引擎
+python tools/ai_duel.py --game chess --bot-a "node bin/moon-uci.mjs" --name-a MoonBit-AB --bot-b "python tools/bots/py_greedy_bot.py" --name-b PyGreedy --games 2 --depth 2
+
+# 3) 中国象棋外部 AI 对战评测
+python tools/ai_duel.py --game xiangqi --bot-a "node bin/moon-ucci.mjs" --name-a MoonBit-UCCI --bot-b "python tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --depth 2
+```
+
+### 5. 启动浏览器可视化对战台（零前端构建依赖）
 
 ```powershell
 # 1. 编译 MoonBit JS 桥接模块到 web/engine.js

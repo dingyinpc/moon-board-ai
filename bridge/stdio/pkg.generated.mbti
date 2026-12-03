@@ -2,6 +2,10 @@
 package "dingyinpc/moon-board-ai/bridge/stdio"
 
 // Values
+pub fn referee_new(String, String) -> String
+
+pub fn referee_step(String) -> String
+
 pub fn ucci_handle_line(String) -> String
 
 pub fn uci_handle_line(String) -> String

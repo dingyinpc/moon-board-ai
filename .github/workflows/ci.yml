@@ -43,10 +43,11 @@ jobs:
           moon build bridge/web --target js --release
           moon build bridge/stdio --target js --release
 
-      - name: Smoke-test live stdin/stdout UCI and UCCI engines
+      - name: Smoke-test live stdin/stdout UCI, UCCI, and Python AI duel referee
         run: |
           printf "uci\nisready\nposition fen 3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1\ngo depth 4\nquit\n" | node bin/moon-uci.mjs | grep -q "bestmove e2e8"
           printf "ucci\nisready\nposition fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1\ngo depth 2\nquit\n" | node bin/moon-ucci.mjs | grep -q "bestmove b0b9"
+          python3 tools/ai_duel.py --game chess --bot-a "python3 tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python3 tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --max-plies 60
 
       - name: Verify generated .mbti interfaces are up to date
         run: |
