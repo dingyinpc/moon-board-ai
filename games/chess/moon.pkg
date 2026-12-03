@@ -1,0 +1,5 @@
+import {
+  "L76148/moonchess",
+  "dingyinpc/moon-board-ai/core",
+  "moonbitlang/core/debug",
+}
