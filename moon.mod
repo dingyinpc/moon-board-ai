@@ -28,4 +28,5 @@ description = "Game-agnostic board game AI engine and SDK in MoonBit: Alpha-Beta
 
 import {
   "L76148/moonchess@0.1.1",
+  "wbgxiaosu/xiangqi@0.2.3",
 }
