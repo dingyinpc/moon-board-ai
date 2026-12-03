@@ -38,14 +38,21 @@ jobs:
       - name: Test (js)
         run: moon test --target js --deny-warn
 
+      - name: Build Web JS ESM bridge
+        run: moon build bridge/web --target js --release
+
       - name: Verify generated .mbti interfaces are up to date
         run: |
           moon info
           git diff --exit-code
 
-      - name: Run CLI showcase
+      - name: Run CLI showcases & Arena benchmark
         run: |
           moon run cmd/cli -- chess
+          moon run cmd/cli -- xiangqi
           moon run cmd/cli -- gomoku
+          moon run cmd/cli -- arena
           moon run cmd/cli -- uci-demo
+          moon run cmd/cli -- ucci-demo
           moon run cmd/cli -- fen "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1" 2
+          moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2

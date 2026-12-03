@@ -18,7 +18,22 @@ test "readme: chess forced mate-in-2 via FEN" {
 }
 ```
 
-## 2. Play Gomoku with Difficulty Presets and Undo/Redo
+## 2. Solve Chinese Chess (Xiangqi) Mate & Chinese Notation
+
+```mbt check
+///|
+test "readme: xiangqi mate-in-1 and Chinese vertical notation" {
+  let start = @board_ai.new_xiangqi_session()
+  assert_true(start.play_notation("炮二平五") is Ok(_))
+  let mate = @board_ai.xiangqi_session_from_fen(
+    "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1",
+  ).unwrap()
+  let hint = mate.hint(@board_ai.alphabeta_engine(max_depth=2, top_k=3))
+  assert_eq(hint.best_notation, "b0b9")
+}
+```
+
+## 3. Play Gomoku with Difficulty Presets and Undo/Redo
 
 ```mbt check
 ///|
@@ -34,16 +49,20 @@ test "readme: gomoku game session workflow" {
 }
 ```
 
-## 3. Drive the Chess Engine through Lightweight UCI
+## 4. Drive Chess (UCI) & Xiangqi (UCCI) Engines
 
 ```mbt check
 ///|
-test "readme: lightweight UCI command handling" {
+test "readme: lightweight UCI and UCCI command handling" {
   let uci = @board_ai.new_uci_session(default_depth=2)
   let (ready, _) = uci.handle_line("isready")
   assert_eq(ready, ["readyok"])
   ignore(uci.handle_line("position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
   let (go_out, _) = uci.handle_line("go depth 2")
   assert_eq(go_out[go_out.length() - 1], "bestmove d1d8")
+  let ucci = @board_ai.new_ucci_session(default_depth=2)
+  ignore(ucci.handle_line("position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1"))
+  let (xq_out, _) = ucci.handle_line("go depth 2")
+  assert_eq(xq_out[xq_out.length() - 1], "bestmove b0b9")
 }
 ```
