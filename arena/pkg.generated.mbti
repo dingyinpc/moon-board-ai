@@ -1,0 +1,80 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/arena"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[G : @core.EvaluatableGame] run_match(G, NamedEngine, NamedEngine, config? : ArenaConfig) -> MatchStats
+
+pub fn[G : @core.EvaluatableGame] run_round_robin(G, Array[NamedEngine], config? : ArenaConfig) -> TournamentReport
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ArenaConfig {
+  games_per_pair : Int32
+  swap_sides : Bool
+  max_plies : Int32
+  base_seed : UInt64
+}
+pub fn ArenaConfig::new(games_per_pair? : Int32, swap_sides? : Bool, max_plies? : Int32, base_seed? : UInt64) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MatchStats {
+  game_name : String
+  player_a : String
+  player_b : String
+  a_wins : Int32
+  b_wins : Int32
+  draws : Int32
+  first_mover_wins : Int32
+  second_mover_wins : Int32
+  total_plies : Int32
+  a_nodes : Int32
+  b_nodes : Int32
+  a_moves : Int32
+  b_moves : Int32
+}
+pub fn MatchStats::a_avg_nodes(Self) -> Int32
+pub fn MatchStats::a_score_rate(Self) -> Double
+pub fn MatchStats::avg_plies(Self) -> Int32
+pub fn MatchStats::b_avg_nodes(Self) -> Int32
+pub fn MatchStats::elo_diff(Self) -> Int32
+pub fn MatchStats::to_markdown(Self) -> String
+pub fn MatchStats::total_games(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NamedEngine {
+  name : String
+  engine : @baselines.EngineKind
+}
+pub fn NamedEngine::new(String, @baselines.EngineKind) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StandingRow {
+  name : String
+  games : Int32
+  wins : Int32
+  draws : Int32
+  losses : Int32
+  points_x2 : Int32
+  avg_nodes : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TournamentReport {
+  game_name : String
+  matches : Array[MatchStats]
+  standings : Array[StandingRow]
+}
+pub fn TournamentReport::to_json(Self) -> String
+pub fn TournamentReport::to_markdown(Self) -> String
+
+// Type aliases
+
+// Traits

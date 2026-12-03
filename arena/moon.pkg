@@ -1,0 +1,12 @@
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "dingyinpc/moon-board-ai/search/mcts",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/math",
+}
+
+import {
+  "dingyinpc/moon-board-ai/games/gomoku",
+  "dingyinpc/moon-board-ai/search/alphabeta",
+} for "test"
