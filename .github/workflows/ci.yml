@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Toolchain versions
+        run: |
+          moon version --all
+          moon update
+
+      - name: Check all targets (warnings are errors)
+        run: moon check --target all --deny-warn
+
+      - name: Format check
+        run: moon fmt --check
+
+      - name: Test (wasm-gc)
+        run: moon test --target wasm-gc --deny-warn
+
+      - name: Test (wasm)
+        run: moon test --target wasm --deny-warn
+
+      - name: Test (js)
+        run: moon test --target js --deny-warn
+
+      - name: Verify generated .mbti interfaces are up to date
+        run: |
+          moon info
+          git diff --exit-code
+
+      - name: Run CLI showcase
+        run: |
+          moon run cmd/cli -- chess
+          moon run cmd/cli -- gomoku
+          moon run cmd/cli -- uci-demo
+          moon run cmd/cli -- fen "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1" 2
