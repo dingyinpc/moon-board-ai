@@ -4,3 +4,9 @@ import {
   "moonbitlang/core/debug",
   "wbgxiaosu/xiangqi" @xq,
 }
+
+import {
+  "dingyinpc/moon-board-ai/search/alphabeta",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "dingyinpc/moon-board-ai/search/mcts",
+} for "test"

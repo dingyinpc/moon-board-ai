@@ -25,6 +25,7 @@ pub struct XiangqiGame {
 }
 pub fn XiangqiGame::apply_move(Self, @core.Action) -> Self
 pub fn XiangqiGame::board(Self) -> @wbgxiaosu/xiangqi.Board
+pub fn XiangqiGame::evaluate(Self) -> Int32
 pub fn XiangqiGame::format_move(Self, @core.Action) -> String
 pub fn XiangqiGame::format_move_chinese(Self, @core.Action) -> String
 pub fn XiangqiGame::from_fen(String) -> Result[Self, String]
@@ -32,14 +33,17 @@ pub fn XiangqiGame::in_check(Self) -> Bool
 pub fn XiangqiGame::initial() -> Self
 pub fn XiangqiGame::legal_moves(Self) -> Array[@core.Action]
 pub fn XiangqiGame::long_check_loser(Self) -> @core.Side?
+pub fn XiangqiGame::move_priority(Self, @core.Action) -> Int32
 pub fn XiangqiGame::outcome(Self) -> @core.GameOutcome
 pub fn XiangqiGame::parse_move(Self, String) -> @core.Action?
 pub fn XiangqiGame::position_hash(Self) -> UInt64
 pub fn XiangqiGame::render(Self) -> String
 pub fn XiangqiGame::repetition_count(Self) -> Int32
 pub fn XiangqiGame::side_to_move(Self) -> @core.Side
+pub fn XiangqiGame::tactical_moves(Self) -> Array[@core.Action]
 pub fn XiangqiGame::to_fen(Self) -> String
 pub impl @core.BoardGame for XiangqiGame
+pub impl @core.EvaluatableGame for XiangqiGame
 
 // Type aliases
 
