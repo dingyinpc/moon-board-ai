@@ -1,0 +1,47 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/games/gomoku"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct GomokuGame {
+  size : Int32
+  cells : FixedArray[Int32]
+  turn : @core.Side
+  last_move : Int32
+  stone_count : Int32
+  cached_outcome : @core.GameOutcome
+  hash : UInt64
+  candidate_radius : Int32
+}
+pub fn GomokuGame::apply_move(Self, @core.Action) -> Self
+pub fn GomokuGame::board_size(Self) -> Int32
+pub fn GomokuGame::cell_at(Self, Int32, Int32) -> Int32
+pub fn GomokuGame::decode_move(Self, @core.Action) -> (Int32, Int32)
+pub fn GomokuGame::encode_move(Self, Int32, Int32) -> @core.Action
+pub fn GomokuGame::evaluate(Self) -> Int32
+pub fn GomokuGame::format_move(Self, @core.Action) -> String
+pub fn GomokuGame::legal_moves(Self) -> Array[@core.Action]
+pub fn GomokuGame::move_priority(Self, @core.Action) -> Int32
+pub fn GomokuGame::new(size? : Int32, candidate_radius? : Int32) -> Self
+pub fn GomokuGame::outcome(Self) -> @core.GameOutcome
+pub fn GomokuGame::parse_move(Self, String) -> @core.Action?
+pub fn GomokuGame::position_hash(Self) -> UInt64
+pub fn GomokuGame::render(Self) -> String
+pub fn GomokuGame::side_to_move(Self) -> @core.Side
+pub fn GomokuGame::stone_count(Self) -> Int32
+pub fn GomokuGame::tactical_moves(Self) -> Array[@core.Action]
+pub impl @core.BoardGame for GomokuGame
+pub impl @core.EvaluatableGame for GomokuGame
+
+// Type aliases
+
+// Traits
