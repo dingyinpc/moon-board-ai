@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/search/mcts"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[G : @core.BoardGame] search(G, config? : MctsConfig) -> @core.SearchResult
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct MctsConfig {
+  simulations : Int32
+  exploration_c : Double
+  max_rollout_steps : Int32
+  seed : UInt64
+  top_k : Int32
+}
+pub fn MctsConfig::default() -> Self
+pub fn MctsConfig::new(simulations? : Int32, exploration_c? : Double, max_rollout_steps? : Int32, seed? : UInt64, top_k? : Int32) -> Self
+
+// Type aliases
+
+// Traits

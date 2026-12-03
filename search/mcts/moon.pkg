@@ -1,0 +1,5 @@
+import {
+  "dingyinpc/moon-board-ai/core",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/math",
+}
