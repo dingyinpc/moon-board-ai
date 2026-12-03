@@ -1,0 +1,68 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/search/tt"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn score_from_tt(Int32, Int32) -> Int32
+
+pub fn score_to_tt(Int32, Int32) -> Int32
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Bound {
+  Exact
+  Lower
+  Upper
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TTEntry {
+  key : UInt64
+  depth : Int32
+  score : Int32
+  bound : Bound
+  best_action : @core.Action
+  generation : Int32
+}
+
+pub struct TranspositionTable {
+  mask : UInt64
+  entries : FixedArray[TTEntry?]
+  mut generation : Int32
+  mut hits : Int32
+  mut cutoffs : Int32
+  mut writes : Int32
+}
+pub fn TranspositionTable::capacity(Self) -> Int32
+pub fn TranspositionTable::clear(Self) -> Unit
+pub fn TranspositionTable::cutoffs(Self) -> Int32
+pub fn TranspositionTable::hits(Self) -> Int32
+pub fn TranspositionTable::new(size_pow2? : Int32) -> Self
+pub fn TranspositionTable::next_generation(Self) -> Unit
+pub fn TranspositionTable::probe(Self, UInt64) -> TTEntry?
+pub fn TranspositionTable::record_cutoff(Self) -> Unit
+pub fn TranspositionTable::reset_stats(Self) -> Unit
+pub fn TranspositionTable::store(Self, UInt64, Int32, Int32, Bound, @core.Action) -> Unit
+pub fn TranspositionTable::writes(Self) -> Int32
+
+pub struct ZobristTable {
+  num_squares : Int32
+  num_pieces : Int32
+  keys : FixedArray[UInt64]
+  side_to_move_key : UInt64
+}
+pub fn ZobristTable::new(Int32, Int32, seed? : UInt64) -> Self
+pub fn ZobristTable::piece_key(Self, Int32, Int32) -> UInt64
+pub fn ZobristTable::side_key(Self) -> UInt64
+pub fn ZobristTable::toggle_piece(Self, UInt64, Int32, Int32) -> UInt64
+pub fn ZobristTable::toggle_side(Self, UInt64) -> UInt64
+
+// Type aliases
+
+// Traits
