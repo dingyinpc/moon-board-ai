@@ -1,0 +1,20 @@
+///|
+test "Web bridge creates Chess, Xiangqi, and Gomoku sessions and returns valid JSON" {
+  let s1 = @web.create_game("chess", "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1")
+  assert_true(s1.contains("\"game\":\"chess\""))
+  let ai1 = @web.compute_ai("alphabeta", 2, 3, true)
+  assert_true(ai1.contains("\"best_notation\":\"d1d8\""))
+  assert_true(ai1.contains("\"outcome\":\"WinFirst\""))
+  let s2 = @web.create_game("xiangqi", "")
+  assert_true(s2.contains("\"game\":\"xiangqi\""))
+  let after_xq = @web.play_move("h2e2")
+  assert_true(after_xq.contains("炮二平五"))
+  let s3 = @web.create_game("gomoku", "")
+  assert_true(s3.contains("\"game\":\"gomoku\""))
+  let after_gm = @web.play_move("h8")
+  assert_true(after_gm.contains("\"ply\":1"))
+  let undone = @web.undo_move(1)
+  assert_true(undone.contains("\"ply\":0"))
+  let redone = @web.redo_move()
+  assert_true(redone.contains("\"ply\":1"))
+}

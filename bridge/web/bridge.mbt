@@ -1,0 +1,468 @@
+///|
+priv enum ActiveSession {
+  Chess(@sdk.GameSession[@chess.ChessGame])
+  Xiangqi(@sdk.GameSession[@xiangqi.XiangqiGame])
+  Gomoku(@sdk.GameSession[@gomoku.GomokuGame])
+}
+
+///|
+let active : Ref[ActiveSession] = Ref(
+  ActiveSession::Chess(@sdk.GameSession::new(@chess.ChessGame::startpos())),
+)
+
+///|
+fn json_escape(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch == '"' {
+      buf.write_string("\\\"")
+    } else if ch == '\\' {
+      buf.write_string("\\\\")
+    } else if ch == '\n' {
+      buf.write_string("\\n")
+    } else if ch == '\r' {
+      buf.write_string("\\r")
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn json_str_array(items : Array[String]) -> String {
+  let buf = StringBuilder()
+  buf.write_string("[")
+  for i in 0..<items.length() {
+    if i > 0 {
+      buf.write_string(",")
+    }
+    buf.write_string("\"\{json_escape(items[i])}\"")
+  }
+  buf.write_string("]")
+  buf.to_string()
+}
+
+///|
+fn side_str(side : @core.Side) -> String {
+  match side {
+    First => "First"
+    Second => "Second"
+  }
+}
+
+///|
+fn outcome_str(out : @core.GameOutcome) -> String {
+  match out {
+    Ongoing => "Ongoing"
+    Win(First) => "WinFirst"
+    Win(Second) => "WinSecond"
+    Draw => "Draw"
+  }
+}
+
+///|
+fn build_engine(
+  engine_name : String,
+  param : Int32,
+  top_k : Int32,
+) -> @baselines.EngineKind {
+  let k = if top_k < 1 { 1 } else if top_k > 8 { 8 } else { top_k }
+  let name = engine_name.trim().to_owned().to_lower()
+  if name == "beginner" {
+    @sdk.Difficulty::Beginner.to_engine(top_k=k)
+  } else if name == "intermediate" {
+    @sdk.Difficulty::Intermediate.to_engine(top_k=k)
+  } else if name == "hard" {
+    @sdk.Difficulty::Hard.to_engine(top_k=k)
+  } else if name == "master" {
+    @sdk.Difficulty::Master.to_engine(top_k=k)
+  } else if name == "mcts" {
+    let sims = if param < 20 { 20 } else if param > 1500 { 1500 } else { param }
+    @baselines.EngineKind::Mcts(
+      @mcts.MctsConfig::new(simulations=sims, max_rollout_steps=60, top_k=k),
+    )
+  } else if name == "greedy" {
+    let noise = if param < 0 { 0 } else { param }
+    @baselines.EngineKind::Greedy(
+      @baselines.GreedyConfig::new(noise_cp=noise, top_k=k),
+    )
+  } else if name == "random" {
+    let seed = if param <= 0 { 42UL } else { param.to_uint64() }
+    @baselines.EngineKind::Random(@baselines.RandomConfig::new(seed~))
+  } else {
+    let depth = if param < 1 { 2 } else if param > 5 { 5 } else { param }
+    @baselines.EngineKind::AlphaBeta(
+      @alphabeta.AlphaBetaConfig::new(
+        max_depth=depth,
+        max_nodes=350000,
+        use_quiescence=true,
+        max_qdepth=6,
+        top_k=k,
+      ),
+    )
+  }
+}
+
+///|
+fn chess_cells(g : @chess.ChessGame) -> Array[String] {
+  let out : Array[String] = Array(capacity=64)
+  let p = g.position()
+  // Visual order: rank 7 (row 0 = rank 8) down to rank 0 (row 7 = rank 1)
+  for r in 0..<8 {
+    let rank = 7 - r
+    for file in 0..<8 {
+      let sq = @moonchess.Square::make(file, rank)
+      match p.piece_at(sq) {
+        Some(piece) => out.push(piece.fen_char().to_string())
+        None => out.push("")
+      }
+    }
+  }
+  out
+}
+
+///|
+fn xiangqi_piece_code(p : @xq.Piece) -> String {
+  let ch = match p.kind {
+    King => "k"
+    Advisor => "a"
+    Elephant => "b"
+    Horse => "n"
+    Rook => "r"
+    Cannon => "c"
+    Pawn => "p"
+  }
+  match p.side {
+    Red => ch.to_upper()
+    Black => ch
+  }
+}
+
+///|
+fn xiangqi_cells(g : @xiangqi.XiangqiGame) -> Array[String] {
+  let out : Array[String] = Array(capacity=90)
+  let b = g.board()
+  // Visual order: rank 9 (row 0 = Black back rank) down to rank 0 (row 9 = Red back rank)
+  for r in 0..<10 {
+    let rank = 9 - r
+    for file in 0..<9 {
+      match b.squares[rank * 9 + file] {
+        Some(piece) => out.push(xiangqi_piece_code(piece))
+        None => out.push("")
+      }
+    }
+  }
+  out
+}
+
+///|
+fn gomoku_cells(g : @gomoku.GomokuGame) -> Array[String] {
+  let s = g.board_size()
+  let out : Array[String] = Array(capacity=s * s)
+  for r in 0..<s {
+    for c in 0..<s {
+      let v = g.cell_at(r, c)
+      out.push(if v == 1 { "X" } else if v == 2 { "O" } else { "" })
+    }
+  }
+  out
+}
+
+///|
+fn serialize_state() -> String {
+  match active.val {
+    Chess(sess) => {
+      let g = sess.current()
+      let hist : Array[String] = []
+      for rec in sess.history() {
+        hist.push(rec.notation)
+      }
+      "{\"game\":\"chess\",\"rows\":8,\"cols\":8,\"turn\":\"\{side_str(sess.side_to_move())}\",\"outcome\":\"\{outcome_str(sess.outcome())}\",\"in_check\":\{g.in_check()},\"fen\":\"\{json_escape(g.to_fen())}\",\"ply\":\{sess.ply_count()},\"can_undo\":\{sess.can_undo()},\"can_redo\":\{sess.can_redo()},\"cells\":\{json_str_array(chess_cells(g))},\"legal_moves\":\{json_str_array(sess.legal_notations())},\"history\":\{json_str_array(hist)}}"
+    }
+    Xiangqi(sess) => {
+      let g = sess.current()
+      let hist : Array[String] = []
+      let mut replay = sess.states[0]
+      for rec in sess.history() {
+        let cn = replay.format_move_chinese(rec.action)
+        hist.push("\{cn} (\{rec.notation})")
+        replay = replay.apply_move(rec.action)
+      }
+      "{\"game\":\"xiangqi\",\"rows\":10,\"cols\":9,\"turn\":\"\{side_str(sess.side_to_move())}\",\"outcome\":\"\{outcome_str(sess.outcome())}\",\"in_check\":\{g.in_check()},\"fen\":\"\{json_escape(g.to_fen())}\",\"ply\":\{sess.ply_count()},\"can_undo\":\{sess.can_undo()},\"can_redo\":\{sess.can_redo()},\"cells\":\{json_str_array(xiangqi_cells(g))},\"legal_moves\":\{json_str_array(sess.legal_notations())},\"history\":\{json_str_array(hist)}}"
+    }
+    Gomoku(sess) => {
+      let g = sess.current()
+      let s = g.board_size()
+      let hist : Array[String] = []
+      for rec in sess.history() {
+        hist.push(rec.notation)
+      }
+      "{\"game\":\"gomoku\",\"rows\":\{s},\"cols\":\{s},\"turn\":\"\{side_str(sess.side_to_move())}\",\"outcome\":\"\{outcome_str(sess.outcome())}\",\"in_check\":false,\"fen\":\"\",\"ply\":\{sess.ply_count()},\"can_undo\":\{sess.can_undo()},\"can_redo\":\{sess.can_redo()},\"cells\":\{json_str_array(gomoku_cells(g))},\"legal_moves\":\{json_str_array(sess.legal_notations())},\"history\":\{json_str_array(hist)}}"
+    }
+  }
+}
+
+///|
+fn serialize_search_response(res : @core.SearchResult) -> String {
+  let mate_json = match @core.mate_in_moves(res.score) {
+    Some(m) => "\{m}"
+    None => "null"
+  }
+  let top_buf = StringBuilder()
+  top_buf.write_string("[")
+  for i in 0..<res.top_moves.length() {
+    if i > 0 {
+      top_buf.write_string(",")
+    }
+    let m = res.top_moves[i]
+    let wr_pct = (m.win_rate * 100.0).to_int()
+    top_buf.write_string(
+      "{\"notation\":\"\{json_escape(m.notation)}\",\"score\":\{m.score},\"visits\":\{m.visits},\"win_rate_pct\":\{wr_pct}}",
+    )
+  }
+  top_buf.write_string("]")
+  "{\"best_notation\":\"\{json_escape(res.best_notation)}\",\"score\":\{res.score},\"mate_in\":\{mate_json},\"pv\":\{json_str_array(res.pv_notations)},\"top_moves\":\{top_buf.to_string()},\"stats\":{\"nodes\":\{res.stats.nodes},\"qnodes\":\{res.stats.qnodes},\"tt_hits\":\{res.stats.tt_hits},\"tt_cutoffs\":\{res.stats.tt_cutoffs},\"completed_depth\":\{res.stats.completed_depth},\"simulations\":\{res.stats.simulations}},\"state\":\{serialize_state()}}"
+}
+
+///|
+/// Creates a new interactive session (`"chess"`, `"xiangqi"`, `"gomoku"`, or `"gomoku9"`),
+/// optionally initialized from a FEN / XiangqiFEN string.
+#export_name("create_game")
+pub fn create_game(kind : String, fen : String) -> String {
+  let k = kind.trim().to_owned().to_lower()
+  let clean_fen = fen.trim().to_owned()
+  if k == "chess" {
+    if clean_fen.length() > 0 {
+      match @chess.ChessGame::from_fen(clean_fen) {
+        Ok(g) => active.val = ActiveSession::Chess(@sdk.GameSession::new(g))
+        Err(e) => return "{\"error\":\"Invalid Chess FEN: \{json_escape(e)}\"}"
+      }
+    } else {
+      active.val = ActiveSession::Chess(
+        @sdk.GameSession::new(@chess.ChessGame::startpos()),
+      )
+    }
+  } else if k == "xiangqi" {
+    if clean_fen.length() > 0 {
+      match @xiangqi.XiangqiGame::from_fen(clean_fen) {
+        Ok(g) => active.val = ActiveSession::Xiangqi(@sdk.GameSession::new(g))
+        Err(e) =>
+          return "{\"error\":\"Invalid Xiangqi FEN: \{json_escape(e)}\"}"
+      }
+    } else {
+      active.val = ActiveSession::Xiangqi(
+        @sdk.GameSession::new(@xiangqi.XiangqiGame::initial()),
+      )
+    }
+  } else if k == "gomoku9" {
+    active.val = ActiveSession::Gomoku(
+      @sdk.GameSession::new(@gomoku.GomokuGame::new(size=9, candidate_radius=0)),
+    )
+  } else {
+    active.val = ActiveSession::Gomoku(
+      @sdk.GameSession::new(
+        @gomoku.GomokuGame::new(size=15, candidate_radius=2),
+      ),
+    )
+  }
+  serialize_state()
+}
+
+///|
+/// Returns the current board state JSON.
+#export_name("get_state")
+pub fn get_state() -> String {
+  serialize_state()
+}
+
+///|
+/// Applies a player move in notation (`"e2e4"`, `"h2e2"`, `"炮二平五"`, `"h8"`).
+#export_name("play_move")
+pub fn play_move(notation : String) -> String {
+  let res : Result[Unit, String] = match active.val {
+    Chess(sess) =>
+      match sess.play_notation(notation) {
+        Ok(_) => Ok(())
+        Err(_) => Err("Illegal Chess move: \{notation}")
+      }
+    Xiangqi(sess) =>
+      match sess.play_notation(notation) {
+        Ok(_) => Ok(())
+        Err(_) => Err("Illegal Xiangqi move: \{notation}")
+      }
+    Gomoku(sess) =>
+      // Allow human players to click any empty cell on Gomoku even outside radius-2 AI pruning
+      match sess.current().parse_move(notation) {
+        Some(act) =>
+          match sess.play_action(act) {
+            Ok(_) => Ok(())
+            Err(_) => {
+              // If outside candidate radius on Gomoku, still apply cleanly by rebuilding?
+              // Wait: check if cell is empty and play_action failed only due to candidate_radius
+              let cur = sess.current()
+              if !cur.outcome().is_terminal() {
+                let next = cur.apply_move(act)
+                if next != cur {
+                  // Replace session preserving continuity
+                  let new_sess = @sdk.GameSession::new(next)
+                  active.val = ActiveSession::Gomoku(new_sess)
+                  Ok(())
+                } else {
+                  Err("Illegal Gomoku move: \{notation}")
+                }
+              } else {
+                Err("Game is already over")
+              }
+            }
+          }
+        None => Err("Illegal Gomoku move: \{notation}")
+      }
+  }
+  match res {
+    Ok(_) => serialize_state()
+    Err(e) => "{\"error\":\"\{json_escape(e)}\"}"
+  }
+}
+
+///|
+/// Undoes `steps` plies (1 for single ply, 2 for human+AI turn).
+#export_name("undo_move")
+pub fn undo_move(steps : Int32) -> String {
+  let count = if steps <= 1 { 1 } else { 2 }
+  match active.val {
+    Chess(sess) =>
+      if count == 2 {
+        ignore(sess.undo_turn())
+      } else {
+        ignore(sess.undo())
+      }
+    Xiangqi(sess) =>
+      if count == 2 {
+        ignore(sess.undo_turn())
+      } else {
+        ignore(sess.undo())
+      }
+    Gomoku(sess) =>
+      if count == 2 {
+        ignore(sess.undo_turn())
+      } else {
+        ignore(sess.undo())
+      }
+  }
+  serialize_state()
+}
+
+///|
+/// Redoes one undone ply.
+#export_name("redo_move")
+pub fn redo_move() -> String {
+  match active.val {
+    Chess(sess) => ignore(sess.redo())
+    Xiangqi(sess) => ignore(sess.redo())
+    Gomoku(sess) => ignore(sess.redo())
+  }
+  serialize_state()
+}
+
+///|
+/// Computes an AI move or Top-K hint using any of the 4 engines or 4 difficulty presets.
+#export_name("compute_ai")
+pub fn compute_ai(
+  engine_name : String,
+  param : Int32,
+  top_k : Int32,
+  apply_move : Bool,
+) -> String {
+  let engine = build_engine(engine_name, param, top_k)
+  let res = match active.val {
+    Chess(sess) =>
+      if apply_move {
+        match sess.ai_move(engine) {
+          Ok((_, r)) => r
+          Err(_) => @core.SearchResult::empty()
+        }
+      } else {
+        sess.hint(engine)
+      }
+    Xiangqi(sess) =>
+      if apply_move {
+        match sess.ai_move(engine) {
+          Ok((_, r)) => r
+          Err(_) => @core.SearchResult::empty()
+        }
+      } else {
+        sess.hint(engine)
+      }
+    Gomoku(sess) =>
+      if apply_move {
+        match sess.ai_move(engine) {
+          Ok((_, r)) => r
+          Err(_) => @core.SearchResult::empty()
+        }
+      } else {
+        sess.hint(engine)
+      }
+  }
+  serialize_search_response(res)
+}
+
+///|
+/// Runs a quick 4-algorithm round-robin Arena benchmark in the browser and returns JSON report.
+#export_name("run_arena_quick")
+pub fn run_arena_quick(game_kind : String, games_per_pair : Int32) -> String {
+  let gpp = if games_per_pair < 1 {
+    1
+  } else if games_per_pair > 4 {
+    4
+  } else {
+    games_per_pair
+  }
+  let competitors : Array[@arena.NamedEngine] = [
+    @arena.NamedEngine::new(
+      "AlphaBeta-d2",
+      @baselines.EngineKind::AlphaBeta(
+        @alphabeta.AlphaBetaConfig::new(max_depth=2, max_nodes=30000, top_k=1),
+      ),
+    ),
+    @arena.NamedEngine::new(
+      "MCTS-40",
+      @baselines.EngineKind::Mcts(
+        @mcts.MctsConfig::new(simulations=40, max_rollout_steps=20, seed=7UL),
+      ),
+    ),
+    @arena.NamedEngine::new(
+      "Greedy",
+      @baselines.EngineKind::Greedy(@baselines.GreedyConfig::new(top_k=1)),
+    ),
+    @arena.NamedEngine::new(
+      "Random",
+      @baselines.EngineKind::Random(@baselines.RandomConfig::new(seed=11UL)),
+    ),
+  ]
+  let cfg = @arena.ArenaConfig::new(
+    games_per_pair=gpp,
+    swap_sides=true,
+    max_plies=40,
+  )
+  let k = game_kind.trim().to_owned().to_lower()
+  if k == "chess" {
+    @arena.run_round_robin(
+      @chess.ChessGame::startpos(),
+      competitors,
+      config=cfg,
+    ).to_json()
+  } else if k == "xiangqi" {
+    @arena.run_round_robin(
+      @xiangqi.XiangqiGame::initial(),
+      competitors,
+      config=cfg,
+    ).to_json()
+  } else {
+    @arena.run_round_robin(
+      @gomoku.GomokuGame::new(size=9),
+      competitors,
+      config=cfg,
+    ).to_json()
+  }
+}

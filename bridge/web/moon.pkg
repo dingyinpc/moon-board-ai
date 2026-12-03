@@ -1,0 +1,19 @@
+import {
+  "L76148/moonchess",
+  "dingyinpc/moon-board-ai/arena",
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/games/chess",
+  "dingyinpc/moon-board-ai/games/gomoku",
+  "dingyinpc/moon-board-ai/games/xiangqi",
+  "dingyinpc/moon-board-ai/sdk",
+  "dingyinpc/moon-board-ai/search/alphabeta",
+  "dingyinpc/moon-board-ai/search/baselines",
+  "dingyinpc/moon-board-ai/search/mcts",
+  "wbgxiaosu/xiangqi" @xq,
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)
