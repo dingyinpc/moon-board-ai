@@ -1,48 +1,81 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="salon">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>moon-board-ai · MoonBit 多棋类博弈 AI 引擎演示台</title>
+    <title>moon-board-ai · MoonBit 多棋类博弈 AI 对弈沙龙</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
+    <div id="svg-defs-host"></div>
+
     <header class="topbar">
       <div class="brand">
-        <span class="badge">MoonBit · JS/Wasm</span>
-        <h1>moon-board-ai</h1>
-        <span class="subtitle">通用棋类博弈 AI 引擎与游戏 SDK 交互测评台</span>
+        <span class="badge">MoonBit · Wasm / JS</span>
+        <div class="brand-text">
+          <h1>moon-board-ai</h1>
+          <span class="subtitle">通用棋类博弈 AI 引擎 · 游戏开发 SDK 交互沙龙</span>
+        </div>
       </div>
+
       <div class="game-tabs" role="tablist">
-        <button class="tab active" data-game="chess">国际象棋 Chess</button>
-        <button class="tab" data-game="xiangqi">中国象棋 Xiangqi</button>
-        <button class="tab" data-game="gomoku">五子棋 Gomoku</button>
+        <button class="tab active" data-game="chess">♔ 国际象棋</button>
+        <button class="tab" data-game="xiangqi">帥 中国象棋</button>
+        <button class="tab" data-game="gomoku">● 五子棋</button>
+      </div>
+
+      <div class="top-utils">
+        <select id="theme-select" class="util-select" title="切换视觉主题">
+          <option value="salon" selected>琥珀胡桃沙龙</option>
+          <option value="parchment">雅致宣纸木韵</option>
+          <option value="cyber">深空极客暗夜</option>
+        </select>
+        <button id="btn-sfx-toggle" class="util-btn active" title="开关落子与吃子音效">🔊 音效开</button>
+        <button id="btn-bgm-toggle" class="util-btn" title="开关对弈背景音乐">🎵 BGM 关</button>
       </div>
     </header>
 
     <main class="layout">
-      <!-- Left: Interactive Board + Eval Bar -->
+      <!-- Left: Luxury Board Stage + Eval Bar + FX Layer -->
       <section class="board-stage">
         <div class="status-bar">
           <div class="status-pill" id="status-turn">加载 MoonBit 引擎中...</div>
           <div class="status-pill accent" id="status-outcome">进行中</div>
           <div class="status-pill subtle" id="status-ply">第 0 步</div>
+          <div class="thinking-badge" id="thinking-badge" hidden>
+            <span class="pulse-dot"></span>AI 思考中...
+          </div>
         </div>
 
         <div class="board-wrapper">
-          <div class="eval-bar-wrap" title="当前行棋方评估胜率">
+          <div class="eval-bar-wrap" title="局面评估胜率条">
             <div class="eval-bar-fill" id="eval-bar-fill" style="height: 50%"></div>
             <span class="eval-bar-label" id="eval-bar-label">0</span>
           </div>
-          <div id="board-container" class="board-container"></div>
+
+          <div class="board-frame" id="board-frame">
+            <div id="board-container" class="board-container"></div>
+            <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+            <div id="gameover-banner" class="gameover-banner" hidden>
+              <div class="gameover-card">
+                <div class="gameover-crown" id="gameover-icon">♔</div>
+                <h3 id="gameover-title">对局结束</h3>
+                <p id="gameover-sub">精彩对弈</p>
+                <div class="gameover-actions">
+                  <button id="btn-rematch" class="btn primary small">再来一局</button>
+                  <button id="btn-close-banner" class="btn small">复盘查看</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="action-bar">
-          <button id="btn-ai-step" class="btn primary">AI 走一步</button>
-          <button id="btn-hint" class="btn secondary">提示 Top-3</button>
-          <button id="btn-undo" class="btn">悔棋</button>
-          <button id="btn-redo" class="btn">重做</button>
-          <button id="btn-reset" class="btn danger">重新开局</button>
+          <button id="btn-ai-step" class="btn primary">✦ AI 走一步</button>
+          <button id="btn-hint" class="btn secondary">💡 提示 Top-3</button>
+          <button id="btn-undo" class="btn">↩ 悔棋</button>
+          <button id="btn-redo" class="btn">↪ 重做</button>
+          <button id="btn-reset" class="btn danger">⟲ 重新开局</button>
         </div>
 
         <div class="fen-bar" id="fen-bar">
@@ -102,7 +135,7 @@
 
         <div class="card">
           <h2>AI 可解释性分析（Explainable Telemetry）</h2>
-          <div class="telemetry-grid" id="telemetry-grid">
+          <div class="telemetry-grid">
             <div class="metric"><span>推荐走法</span><strong id="m-best">—</strong></div>
             <div class="metric"><span>局面评估</span><strong id="m-score">—</strong></div>
             <div class="metric"><span>完成深度</span><strong id="m-depth">—</strong></div>
@@ -114,7 +147,7 @@
             <span class="label">主变路径 (PV)：</span>
             <code id="pv-line">—</code>
           </div>
-          <h3>Top-K 候选走法评分</h3>
+          <h3>Top-K 候选走法评分（点击可直接落子）</h3>
           <div id="top-moves-list" class="top-moves-list">
             <div class="empty-hint">点击「提示 Top-3」或让 AI 落子查看候选分析</div>
           </div>
@@ -123,7 +156,7 @@
         <div class="card">
           <div class="card-head">
             <h2>多算法自动竞技场 (Arena)</h2>
-            <button id="btn-run-arena" class="btn small primary">一键跑分</button>
+            <button id="btn-run-arena" class="btn small primary">⚡ 一键跑分</button>
           </div>
           <div id="arena-output" class="arena-output">
             <div class="empty-hint">点击「一键跑分」，在浏览器内实测 AlphaBeta vs MCTS vs Greedy vs Random 四引擎循环赛。</div>

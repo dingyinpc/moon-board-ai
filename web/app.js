@@ -1,5 +1,13 @@
-// Zero-build ES Module front-end for dingyinpc/moon-board-ai
-// Loads compiled MoonBit JS bridge (./engine.js or ../_build/js/release/build/bridge/web/web.js)
+// Luxury Animated Front-End for dingyinpc/moon-board-ai
+// Combines MoonBit JS/Wasm Engine + Custom Vector SVG Pieces + Procedural Foley SFX/BGM + Piece Flight/Capture VFX
+
+import {
+  createSharedSvgDefs,
+  renderChessPieceSvg,
+  renderXiangqiPieceSvg,
+  renderGomokuStoneSvg,
+} from "./pieces.js";
+import { soundEngine } from "./audio.js";
 
 let engineMod = null;
 
@@ -12,23 +20,13 @@ async function loadEngine() {
     try {
       return await import(path);
     } catch (_) {
-      // try next path
+      // try next
     }
   }
   throw new Error(
-    "无法加载 MoonBit 编译产物。请先在仓库根目录执行 `moon build bridge/web --target js --release`，或运行 `web/build.ps1` 并用静态服务器打开 web/。"
+    "无法加载 MoonBit 编译产物。请先运行 `web/build.ps1` 并用静态服务器打开 web/。"
   );
 }
-
-const CHESS_UNICODE = {
-  K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
-  k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
-};
-
-const XIANGQI_HANZI = {
-  K: "帥", A: "仕", B: "相", N: "傌", R: "俥", C: "炮", P: "兵",
-  k: "將", a: "士", b: "象", n: "馬", r: "車", c: "砲", p: "卒",
-};
 
 const PRESETS = {
   chess: [
@@ -51,8 +49,10 @@ const PRESETS = {
 let currentGameKind = "chess";
 let currentState = null;
 let selectedSquare = null;
+let lastMoveSquares = { from: null, to: null };
 let hintMoves = [];
 let watchTimer = null;
+let isAnimating = false;
 
 const $ = (id) => document.getElementById(id);
 
@@ -84,6 +84,30 @@ function squareNameGomoku(row, col, size) {
   return String.fromCharCode(97 + col) + String(size - row);
 }
 
+function findCellElement(sq) {
+  return document.querySelector(`[data-sq="${sq}"]`);
+}
+
+function getPieceAtSquare(state, sq) {
+  if (!state || !sq) return "";
+  if (state.game === "chess") {
+    const col = sq.charCodeAt(0) - 97;
+    const row = 8 - parseInt(sq.slice(1), 10);
+    return state.cells[row * 8 + col] || "";
+  }
+  if (state.game === "xiangqi") {
+    const col = sq.charCodeAt(0) - 97;
+    const row = 9 - parseInt(sq.slice(1), 10);
+    return state.cells[row * 9 + col] || "";
+  }
+  if (state.game === "gomoku") {
+    const col = sq.charCodeAt(0) - 97;
+    const row = state.rows - parseInt(sq.slice(1), 10);
+    return state.cells[row * state.rows + col] || "";
+  }
+  return "";
+}
+
 function formatScore(score, mateIn) {
   if (mateIn !== null && mateIn !== undefined) {
     return mateIn > 0 ? `Mate +${mateIn}` : `Mated ${mateIn}`;
@@ -92,19 +116,303 @@ function formatScore(score, mateIn) {
 }
 
 function updateEvalBar(score, mateIn, turn) {
-  let whitePct = 50;
+  let firstPct = 50;
   if (mateIn !== null && mateIn !== undefined) {
     const win = mateIn > 0;
-    whitePct = turn === "First" ? (win ? 98 : 2) : (win ? 2 : 98);
+    firstPct = turn === "First" ? (win ? 97 : 3) : (win ? 3 : 97);
   } else {
     const firstScore = turn === "First" ? score : -score;
     const x = firstScore / 450;
-    whitePct = Math.round(50 + 48 * (x / (1 + Math.abs(x))));
+    firstPct = Math.round(50 + 47 * (x / (1 + Math.abs(x))));
   }
-  $("eval-bar-fill").style.height = `${Math.max(4, Math.min(96, whitePct))}%`;
+  $("eval-bar-fill").style.height = `${Math.max(4, Math.min(96, firstPct))}%`;
   $("eval-bar-label").textContent =
     mateIn !== null && mateIn !== undefined ? `M${Math.abs(mateIn)}` : `${score}`;
 }
+
+function resetTelemetry() {
+  $("m-best").textContent = "—";
+  $("m-score").textContent = "—";
+  $("m-depth").textContent = "—";
+  $("m-nodes").textContent = "—";
+  $("m-tt").textContent = "—";
+  $("m-time").textContent = "—";
+  $("pv-line").textContent = "—";
+  $("eval-bar-fill").style.height = "50%";
+  $("eval-bar-label").textContent = "0";
+  $("top-moves-list").innerHTML =
+    `<div class="empty-hint">点击「提示 Top-3」或让 AI 落子查看候选分析</div>`;
+}
+
+function showGameOverBanner(state) {
+  if (!state || state.outcome === "Ongoing") {
+    $("gameover-banner").hidden = true;
+    return;
+  }
+  const g = state.game;
+  const firstLabel = g === "chess" ? "白方 (White)" : g === "xiangqi" ? "红方 (Red)" : "黑子 (先手)";
+  const secondLabel = g === "chess" ? "黑方 (Black)" : g === "xiangqi" ? "黑方 (Black)" : "白子 (后手)";
+  let title = "平局和棋";
+  let icon = "⚖";
+  if (state.outcome === "WinFirst") {
+    title = `${firstLabel} 获胜！`;
+    icon = g === "xiangqi" ? "帥" : g === "chess" ? "♔" : "●";
+  } else if (state.outcome === "WinSecond") {
+    title = `${secondLabel} 获胜！`;
+    icon = g === "xiangqi" ? "將" : g === "chess" ? "♚" : "○";
+  }
+  $("gameover-icon").textContent = icon;
+  $("gameover-title").textContent = title;
+  $("gameover-sub").textContent = `总计对弈 ${state.ply} 步`;
+  $("gameover-banner").hidden = false;
+  soundEngine.playGameOver(state.outcome);
+}
+
+// ==========================================
+// Rich Animation & Particle Effects Engine
+// ==========================================
+
+function spawnCaptureParticles(rect, isXiangqi) {
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+
+  // Shockwave ring
+  const ring = document.createElement("div");
+  ring.className = "capture-ring";
+  ring.style.left = `${cx}px`;
+  ring.style.top = `${cy}px`;
+  ring.style.width = `${rect.width * 0.9}px`;
+  ring.style.height = `${rect.height * 0.9}px`;
+  document.body.appendChild(ring);
+  setTimeout(() => ring.remove(), 440);
+
+  // Radial gold/crimson sparks
+  const colors = isXiangqi
+    ? ["#ef4444", "#f59e0b", "#fde68a", "#dc2626"]
+    : ["#f59e0b", "#fbbf24", "#fef3c7", "#fb7185"];
+  const count = 12;
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+    const dist = rect.width * (0.45 + Math.random() * 0.5);
+    const spark = document.createElement("div");
+    spark.className = "capture-spark";
+    spark.style.left = `${cx}px`;
+    spark.style.top = `${cy}px`;
+    spark.style.background = colors[i % colors.length];
+    spark.style.setProperty("--dx", `${Math.cos(angle) * dist}px`);
+    spark.style.setProperty("--dy", `${Math.sin(angle) * dist}px`);
+    document.body.appendChild(spark);
+    setTimeout(() => spark.remove(), 500);
+  }
+
+  // Subtle board impact recoil
+  const frame = $("board-frame");
+  frame.classList.remove("board-shake");
+  void frame.offsetWidth;
+  frame.classList.add("board-shake");
+}
+
+function spawnGomokuRipple(rect) {
+  const ripple = document.createElement("div");
+  ripple.className = "gomoku-ripple";
+  ripple.style.left = `${rect.left + rect.width / 2}px`;
+  ripple.style.top = `${rect.top + rect.height / 2}px`;
+  ripple.style.width = `${rect.width * 0.9}px`;
+  ripple.style.height = `${rect.height * 0.9}px`;
+  document.body.appendChild(ripple);
+  setTimeout(() => ripple.remove(), 460);
+}
+
+function animatePieceGlide(fromRect, toRect, pieceHtml, duration = 235) {
+  return new Promise((resolve) => {
+    const floater = document.createElement("div");
+    floater.className = "flying-piece";
+    floater.innerHTML = pieceHtml;
+    floater.style.left = `${fromRect.left}px`;
+    floater.style.top = `${fromRect.top}px`;
+    floater.style.width = `${fromRect.width}px`;
+    floater.style.height = `${fromRect.height}px`;
+    floater.style.display = "flex";
+    floater.style.alignItems = "center";
+    floater.style.justifyContent = "center";
+    document.body.appendChild(floater);
+
+    const dx = toRect.left - fromRect.left;
+    const dy = toRect.top - fromRect.top;
+    const arcLift = -Math.min(18, Math.hypot(dx, dy) * 0.1 + 6);
+
+    const anim = floater.animate(
+      [
+        { transform: "translate(0px, 0px) scale(1)" },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.5 + arcLift}px) scale(1.16)`, offset: 0.45 },
+        { transform: `translate(${dx}px, ${dy}px) scale(1.03)`, offset: 0.92 },
+        { transform: `translate(${dx}px, ${dy}px) scale(1)` },
+      ],
+      { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+    );
+
+    anim.onfinish = () => {
+      floater.remove();
+      resolve();
+    };
+  });
+}
+
+function animateCapturedGhost(rect, pieceHtml) {
+  const ghost = document.createElement("div");
+  ghost.className = "flying-piece";
+  ghost.innerHTML = pieceHtml;
+  ghost.style.left = `${rect.left}px`;
+  ghost.style.top = `${rect.top}px`;
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  ghost.style.display = "flex";
+  ghost.style.alignItems = "center";
+  ghost.style.justifyContent = "center";
+  document.body.appendChild(ghost);
+
+  const anim = ghost.animate(
+    [
+      { transform: "scale(1) rotate(0deg)", opacity: 1 },
+      { transform: "scale(1.15) rotate(-10deg)", opacity: 0.75, offset: 0.3 },
+      { transform: "scale(0.25) rotate(22deg)", opacity: 0 },
+    ],
+    { duration: 280, easing: "ease-out", fill: "forwards" }
+  );
+  anim.onfinish = () => ghost.remove();
+}
+
+// Performs full animated visual transition from `prevState` to `nextState` for move `notation`
+async function transitionWithAnimation(prevState, nextState, notation) {
+  const game = nextState.game;
+
+  if (game === "gomoku") {
+    lastMoveSquares = { from: null, to: notation };
+    currentState = nextState;
+    renderStatus();
+    renderBoard(notation);
+    const toCell = findCellElement(notation);
+    if (toCell) {
+      const rect = toCell.getBoundingClientRect();
+      spawnGomokuRipple(rect);
+    }
+    soundEngine.playMove("gomoku");
+    if (nextState.outcome !== "Ongoing") {
+      setTimeout(() => showGameOverBanner(nextState), 280);
+    }
+    return;
+  }
+
+  // Chess & Xiangqi coordinate move (e.g. "e2e4", "e7e8q", "h2e2")
+  const fromSq = notation && notation.length >= 4 ? notation.slice(0, 2) : null;
+  const toSq = notation && notation.length >= 4 ? notation.slice(2, 4) : null;
+  const isPromo = game === "chess" && notation && notation.length === 5;
+  const movedPiece = fromSq ? getPieceAtSquare(prevState, fromSq) : "";
+  const targetPieceBefore = toSq ? getPieceAtSquare(prevState, toSq) : "";
+
+  // Detect en passant capture (Chess pawn moves diagonally to empty square)
+  let epCapturedSq = null;
+  let epCapturedPiece = "";
+  if (
+    game === "chess" &&
+    movedPiece &&
+    movedPiece.toLowerCase() === "p" &&
+    !targetPieceBefore &&
+    fromSq &&
+    toSq &&
+    fromSq[0] !== toSq[0]
+  ) {
+    epCapturedSq = toSq[0] + fromSq[1];
+    epCapturedPiece = getPieceAtSquare(prevState, epCapturedSq);
+  }
+
+  // Detect Chess castling for simultaneous King + Rook glide!
+  let castleRook = null;
+  if (game === "chess" && movedPiece && movedPiece.toLowerCase() === "k") {
+    const map = {
+      e1g1: ["h1", "f1", "R"],
+      e1c1: ["a1", "d1", "R"],
+      e8g8: ["h8", "f8", "r"],
+      e8c8: ["a8", "d8", "r"],
+    };
+    if (map[fromSq + toSq]) castleRook = map[fromSq + toSq];
+  }
+
+  const fromEl = fromSq ? findCellElement(fromSq) : null;
+  const toEl = toSq ? findCellElement(toSq) : null;
+  const fromRect = fromEl ? fromEl.getBoundingClientRect() : null;
+  const toRect = toEl ? toEl.getBoundingClientRect() : null;
+  const epRect = epCapturedSq ? findCellElement(epCapturedSq)?.getBoundingClientRect() : null;
+  const rookFromRect = castleRook ? findCellElement(castleRook[0])?.getBoundingClientRect() : null;
+  const rookToRect = castleRook ? findCellElement(castleRook[1])?.getBoundingClientRect() : null;
+
+  const isCapture = Boolean(targetPieceBefore || epCapturedPiece);
+
+  lastMoveSquares = { from: fromSq, to: toSq };
+  currentState = nextState;
+
+  if (fromRect && toRect && movedPiece) {
+    isAnimating = true;
+    const hideSquares = new Set([toSq]);
+    if (castleRook) hideSquares.add(castleRook[1]);
+    renderBoard(null, hideSquares);
+
+    const pieceHtml =
+      game === "chess" ? renderChessPieceSvg(movedPiece) : renderXiangqiPieceSvg(movedPiece);
+
+    const flights = [animatePieceGlide(fromRect, toRect, pieceHtml, 235)];
+    if (castleRook && rookFromRect && rookToRect) {
+      flights.push(animatePieceGlide(rookFromRect, rookToRect, renderChessPieceSvg(castleRook[2]), 255));
+    }
+
+    // Trigger captured piece fade slightly before impact
+    if (targetPieceBefore) {
+      const capHtml =
+        game === "chess"
+          ? renderChessPieceSvg(targetPieceBefore)
+          : renderXiangqiPieceSvg(targetPieceBefore);
+      setTimeout(() => {
+        animateCapturedGhost(toRect, capHtml);
+        spawnCaptureParticles(toRect, game === "xiangqi");
+      }, 150);
+    } else if (epCapturedPiece && epRect) {
+      setTimeout(() => {
+        animateCapturedGhost(epRect, renderChessPieceSvg(epCapturedPiece));
+        spawnCaptureParticles(epRect, false);
+      }, 150);
+    }
+
+    await Promise.all(flights);
+    isAnimating = false;
+    renderStatus();
+    renderBoard(toSq, new Set());
+  } else {
+    renderStatus();
+    renderBoard(toSq, new Set());
+  }
+
+  // Trigger layered SFX right on landing
+  if (castleRook) {
+    soundEngine.playCastle();
+  } else if (isPromo) {
+    soundEngine.playPromote();
+  } else if (isCapture) {
+    soundEngine.playCapture(game);
+  } else {
+    soundEngine.playMove(game);
+  }
+
+  if (nextState.in_check && nextState.outcome === "Ongoing") {
+    setTimeout(() => soundEngine.playCheck(game), 90);
+  }
+  if (nextState.outcome !== "Ongoing") {
+    setTimeout(() => showGameOverBanner(nextState), 300);
+  }
+}
+
+// ==========================================
+// Rendering Functions
+// ==========================================
 
 function renderPresets() {
   const bar = $("preset-bar");
@@ -139,7 +447,6 @@ function renderStatus() {
   $("btn-redo").disabled = !currentState.can_redo;
   $("fen-input").value = currentState.fen || "";
 
-  // History
   const hist = $("history-list");
   hist.innerHTML = "";
   currentState.history.forEach((mv, idx) => {
@@ -151,42 +458,47 @@ function renderStatus() {
   hist.scrollTop = hist.scrollHeight;
 }
 
-function renderBoard() {
+function renderBoard(justLandedSq = null, hiddenSquares = new Set()) {
   const container = $("board-container");
   container.innerHTML = "";
   if (!currentState) return;
 
   if (currentState.game === "chess") {
-    renderChessBoard(container);
+    renderChessBoard(container, justLandedSq, hiddenSquares);
   } else if (currentState.game === "xiangqi") {
-    renderXiangqiBoard(container);
+    renderXiangqiBoard(container, justLandedSq, hiddenSquares);
   } else {
-    renderGomokuBoard(container);
+    renderGomokuBoard(container, justLandedSq);
   }
 }
 
-function renderChessBoard(container) {
+function renderChessBoard(container, justLandedSq, hiddenSquares) {
   const grid = document.createElement("div");
   grid.className = "chess-grid";
   const legalTargets = new Set();
   if (selectedSquare) {
     for (const mv of currentState.legal_moves) {
-      if (mv.startsWith(selectedSquare)) {
-        legalTargets.add(mv.slice(2, 4));
-      }
+      if (mv.startsWith(selectedSquare)) legalTargets.add(mv.slice(2, 4));
     }
   }
   const topHint = hintMoves[0]?.notation || "";
   const hintFrom = topHint.length >= 4 ? topHint.slice(0, 2) : "";
   const hintTo = topHint.length >= 4 ? topHint.slice(2, 4) : "";
+  const checkedKingChar = currentState.in_check
+    ? currentState.turn === "First" ? "K" : "k"
+    : "";
 
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const sq = squareNameChess(r, c);
       const code = currentState.cells[r * 8 + c];
       const cell = document.createElement("div");
+      cell.dataset.sq = sq;
       cell.className = `chess-cell ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+      if (lastMoveSquares.from === sq) cell.classList.add("last-from");
+      if (lastMoveSquares.to === sq) cell.classList.add("last-to");
       if (selectedSquare === sq) cell.classList.add("selected");
+      if (checkedKingChar && code === checkedKingChar) cell.classList.add("king-check");
       if (hintFrom === sq) cell.classList.add("hint-from");
       if (hintTo === sq) cell.classList.add("hint-to");
       if (legalTargets.has(sq)) {
@@ -205,10 +517,16 @@ function renderChessBoard(container) {
         cell.appendChild(fl);
       }
       if (code) {
-        const sp = document.createElement("span");
-        sp.className = `chess-piece ${code === code.toUpperCase() ? "white" : "black"}`;
-        sp.textContent = CHESS_UNICODE[code] || code;
-        cell.appendChild(sp);
+        const holder = document.createElement("div");
+        holder.style.width = "100%";
+        holder.style.height = "100%";
+        holder.style.display = "flex";
+        holder.style.alignItems = "center";
+        holder.style.justifyContent = "center";
+        holder.innerHTML = renderChessPieceSvg(code);
+        if (hiddenSquares.has(sq)) holder.classList.add("piece-hidden");
+        else if (justLandedSq === sq) holder.classList.add("piece-landed");
+        cell.appendChild(holder);
       }
       cell.onclick = () => onChessOrXiangqiClick(sq, code, true);
       grid.appendChild(cell);
@@ -217,21 +535,55 @@ function renderChessBoard(container) {
   container.appendChild(grid);
 }
 
-function renderXiangqiBoard(container) {
+function addXiangqiStarMark(svg, svgNS, col, row) {
+  const x = 50 + col * 100;
+  const y = 50 + row * 100;
+  const g = 10;
+  const len = 18;
+  const drawCorner = (sx, sy) => {
+    const p = document.createElementNS(svgNS, "path");
+    p.setAttribute(
+      "d",
+      `M ${x + sx * (g + len)} ${y + sy * g} L ${x + sx * g} ${y + sy * g} L ${x + sx * g} ${y + sy * (g + len)}`
+    );
+    p.setAttribute("fill", "none");
+    p.setAttribute("stroke", "#4a2a10");
+    p.setAttribute("stroke-width", "2.4");
+    svg.appendChild(p);
+  };
+  if (col > 0) {
+    drawCorner(-1, -1);
+    drawCorner(-1, 1);
+  }
+  if (col < 8) {
+    drawCorner(1, -1);
+    drawCorner(1, 1);
+  }
+}
+
+function renderXiangqiBoard(container, justLandedSq, hiddenSquares) {
   const wrap = document.createElement("div");
   wrap.className = "xiangqi-wrap";
 
-  // SVG lines for 9x10 grid, river, and two palaces
   const svgNS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("class", "xiangqi-svg");
   svg.setAttribute("viewBox", "0 0 900 1000");
 
+  // Outer decorative double border
+  const frame = document.createElementNS(svgNS, "rect");
+  frame.setAttribute("x", "38"); frame.setAttribute("y", "38");
+  frame.setAttribute("width", "824"); frame.setAttribute("height", "924");
+  frame.setAttribute("fill", "none");
+  frame.setAttribute("stroke", "#4a2a10");
+  frame.setAttribute("stroke-width", "4");
+  svg.appendChild(frame);
+
   const addLine = (x1, y1, x2, y2, w = 2.4) => {
     const l = document.createElementNS(svgNS, "line");
     l.setAttribute("x1", x1); l.setAttribute("y1", y1);
     l.setAttribute("x2", x2); l.setAttribute("y2", y2);
-    l.setAttribute("stroke", "#4a2e14");
+    l.setAttribute("stroke", "#4a2a10");
     l.setAttribute("stroke-width", String(w));
     svg.appendChild(l);
   };
@@ -245,20 +597,29 @@ function renderXiangqiBoard(container) {
       addLine(x, 550, x, 950);
     }
   }
-  // Palaces
-  addLine(350, 50, 550, 250, 2);
-  addLine(550, 50, 350, 250, 2);
-  addLine(350, 750, 550, 950, 2);
-  addLine(550, 750, 350, 950, 2);
+  // Nine-palace diagonals
+  addLine(350, 50, 550, 250, 2.2);
+  addLine(550, 50, 350, 250, 2.2);
+  addLine(350, 750, 550, 950, 2.2);
+  addLine(550, 750, 350, 950, 2.2);
+
+  // Authentic cannon & soldier star cross-marks
+  const starPoints = [
+    [1, 2], [7, 2], [1, 7], [7, 7],
+    [0, 3], [2, 3], [4, 3], [6, 3], [8, 3],
+    [0, 6], [2, 6], [4, 6], [6, 6], [8, 6],
+  ];
+  for (const [sc, sr] of starPoints) addXiangqiStarMark(svg, svgNS, sc, sr);
 
   const river = document.createElementNS(svgNS, "text");
   river.setAttribute("x", "450");
-  river.setAttribute("y", "515");
+  river.setAttribute("y", "516");
   river.setAttribute("text-anchor", "middle");
-  river.setAttribute("fill", "#5b3716");
-  river.setAttribute("font-size", "42");
-  river.setAttribute("font-family", "KaiTi, STKaiti, serif");
-  river.textContent = "楚 河        漢 界";
+  river.setAttribute("fill", "#522f10");
+  river.setAttribute("font-size", "46");
+  river.setAttribute("font-family", "'KaiTi','STKaiti','Songti SC',serif");
+  river.setAttribute("letter-spacing", "14");
+  river.textContent = "楚河    漢界";
   svg.appendChild(river);
   wrap.appendChild(svg);
 
@@ -272,21 +633,34 @@ function renderXiangqiBoard(container) {
   }
   const topHint = hintMoves[0]?.notation || "";
   const hintTo = topHint.length >= 4 ? topHint.slice(2, 4) : "";
+  const checkedKingChar = currentState.in_check
+    ? currentState.turn === "First" ? "K" : "k"
+    : "";
 
   for (let r = 0; r < 10; r++) {
     for (let c = 0; c < 9; c++) {
       const sq = squareNameXiangqi(r, c);
       const code = currentState.cells[r * 9 + c];
       const cell = document.createElement("div");
+      cell.dataset.sq = sq;
       cell.className = "xq-cell";
+      if (lastMoveSquares.from === sq) cell.classList.add("last-from");
+      if (lastMoveSquares.to === sq) cell.classList.add("last-to");
       if (selectedSquare === sq) cell.classList.add("selected");
+      if (checkedKingChar && code === checkedKingChar) cell.classList.add("king-check");
       if (legalTargets.has(sq)) cell.classList.add("legal-dot");
       if (hintTo === sq) cell.classList.add("hint-to");
       if (code) {
-        const piece = document.createElement("div");
-        piece.className = `xq-piece ${code === code.toUpperCase() ? "red" : "black"}`;
-        piece.textContent = XIANGQI_HANZI[code] || code;
-        cell.appendChild(piece);
+        const holder = document.createElement("div");
+        holder.style.width = "100%";
+        holder.style.height = "100%";
+        holder.style.display = "flex";
+        holder.style.alignItems = "center";
+        holder.style.justifyContent = "center";
+        holder.innerHTML = renderXiangqiPieceSvg(code);
+        if (hiddenSquares.has(sq)) holder.classList.add("piece-hidden");
+        else if (justLandedSq === sq) holder.classList.add("piece-landed");
+        cell.appendChild(holder);
       }
       cell.onclick = () => onChessOrXiangqiClick(sq, code, false);
       grid.appendChild(cell);
@@ -296,7 +670,7 @@ function renderXiangqiBoard(container) {
   container.appendChild(wrap);
 }
 
-function renderGomokuBoard(container) {
+function renderGomokuBoard(container, justLandedSq) {
   const size = currentState.rows;
   const wrap = document.createElement("div");
   wrap.className = "gomoku-wrap";
@@ -312,12 +686,12 @@ function renderGomokuBoard(container) {
     const h = document.createElementNS(svgNS, "line");
     h.setAttribute("x1", "50"); h.setAttribute("y1", String(pos));
     h.setAttribute("x2", String(total - 50)); h.setAttribute("y2", String(pos));
-    h.setAttribute("stroke", "#5a3c19"); h.setAttribute("stroke-width", "3");
+    h.setAttribute("stroke", "#4f3212"); h.setAttribute("stroke-width", i === 0 || i === size - 1 ? "4.5" : "2.8");
     svg.appendChild(h);
     const v = document.createElementNS(svgNS, "line");
     v.setAttribute("x1", String(pos)); v.setAttribute("y1", "50");
     v.setAttribute("x2", String(pos)); v.setAttribute("y2", String(total - 50));
-    v.setAttribute("stroke", "#5a3c19"); v.setAttribute("stroke-width", "3");
+    v.setAttribute("stroke", "#4f3212"); v.setAttribute("stroke-width", i === 0 || i === size - 1 ? "4.5" : "2.8");
     svg.appendChild(v);
   }
   if (size === 15) {
@@ -326,7 +700,7 @@ function renderGomokuBoard(container) {
       dot.setAttribute("cx", String(50 + c * 100));
       dot.setAttribute("cy", String(50 + r * 100));
       dot.setAttribute("r", "12");
-      dot.setAttribute("fill", "#4a2f12");
+      dot.setAttribute("fill", "#3c240c");
       svg.appendChild(dot);
     }
   }
@@ -345,11 +719,19 @@ function renderGomokuBoard(container) {
       const sq = squareNameGomoku(r, c, size);
       const code = currentState.cells[r * size + c];
       const cell = document.createElement("div");
+      cell.dataset.sq = sq;
       cell.className = "gm-cell";
       if (code === "X" || code === "O") {
-        const stone = document.createElement("div");
-        stone.className = `gm-stone ${code === "X" ? "black" : "white"}`;
-        cell.appendChild(stone);
+        const isLast = lastMoveSquares.to === sq;
+        const holder = document.createElement("div");
+        holder.style.width = "100%";
+        holder.style.height = "100%";
+        holder.style.display = "flex";
+        holder.style.alignItems = "center";
+        holder.style.justifyContent = "center";
+        holder.innerHTML = renderGomokuStoneSvg(code, isLast);
+        if (justLandedSq === sq) holder.classList.add("gm-stone-drop");
+        cell.appendChild(holder);
       } else if (hintRankMap.has(sq)) {
         const b = document.createElement("div");
         b.className = "gm-hint-badge";
@@ -364,6 +746,10 @@ function renderGomokuBoard(container) {
   container.appendChild(wrap);
 }
 
+// ==========================================
+// Interaction & AI Execution
+// ==========================================
+
 function isOwnPiece(code) {
   if (!code) return false;
   const isUpper = code === code.toUpperCase();
@@ -371,7 +757,7 @@ function isOwnPiece(code) {
 }
 
 function onChessOrXiangqiClick(sq, code, isChess) {
-  if (!currentState || currentState.outcome !== "Ongoing") return;
+  if (isAnimating || !currentState || currentState.outcome !== "Ongoing") return;
   if (selectedSquare) {
     if (selectedSquare === sq) {
       selectedSquare = null;
@@ -393,16 +779,18 @@ function onChessOrXiangqiClick(sq, code, isChess) {
   }
   if (isOwnPiece(code)) {
     selectedSquare = sq;
+    soundEngine.playSelect();
     renderBoard();
   }
 }
 
 function onGomokuClick(sq, code) {
-  if (!currentState || currentState.outcome !== "Ongoing" || code) return;
+  if (isAnimating || !currentState || currentState.outcome !== "Ongoing" || code) return;
   applyHumanMove(sq);
 }
 
-function applyHumanMove(notation) {
+async function applyHumanMove(notation) {
+  const prevState = currentState;
   selectedSquare = null;
   hintMoves = [];
   const res = JSON.parse(engineMod.play_move(notation));
@@ -410,15 +798,13 @@ function applyHumanMove(notation) {
     showToast(res.error);
     return;
   }
-  currentState = res;
-  renderStatus();
-  renderBoard();
+  await transitionWithAnimation(prevState, res, notation);
   maybeTriggerAutoAi();
 }
 
 function maybeTriggerAutoAi() {
   const mode = $("play-mode").value;
-  if (currentState.outcome !== "Ongoing") {
+  if (!currentState || currentState.outcome !== "Ongoing") {
     stopWatch();
     return;
   }
@@ -426,28 +812,23 @@ function maybeTriggerAutoAi() {
     (mode === "human-first" && currentState.turn === "Second") ||
     (mode === "human-second" && currentState.turn === "First")
   ) {
-    setTimeout(() => runAi(true), 40);
+    setTimeout(() => runAi(true), 70);
   }
 }
 
-function runAi(applyMove) {
-  if (!engineMod || !currentState || currentState.outcome !== "Ongoing") return;
+async function runAi(applyMove) {
+  if (isAnimating || !engineMod || !currentState || currentState.outcome !== "Ongoing") return;
   const eng = $("engine-select").value;
   const param = parseInt($("engine-param").value, 10) || 3;
+  const prevState = currentState;
+
+  $("thinking-badge").hidden = false;
+  await new Promise((r) => setTimeout(r, 16));
+
   const t0 = performance.now();
   const data = JSON.parse(engineMod.compute_ai(eng, param, 3, applyMove));
   const elapsed = Math.round(performance.now() - t0);
-
-  if (applyMove) {
-    selectedSquare = null;
-    hintMoves = [];
-    currentState = data.state;
-    renderStatus();
-    renderBoard();
-  } else {
-    hintMoves = data.top_moves || [];
-    renderBoard();
-  }
+  $("thinking-badge").hidden = true;
 
   $("m-best").textContent = data.best_notation || "—";
   $("m-score").textContent = formatScore(data.score, data.mate_in);
@@ -456,7 +837,7 @@ function runAi(applyMove) {
   $("m-tt").textContent = `${data.stats.tt_hits} / ${data.stats.tt_cutoffs}`;
   $("m-time").textContent = `${elapsed} ms`;
   $("pv-line").textContent = (data.pv || []).join(" ") || "—";
-  updateEvalBar(data.score, data.mate_in, applyMove ? (currentState.turn === "First" ? "Second" : "First") : currentState.turn);
+  updateEvalBar(data.score, data.mate_in, prevState.turn);
 
   const list = $("top-moves-list");
   list.innerHTML = "";
@@ -472,32 +853,33 @@ function runAi(applyMove) {
     };
     list.appendChild(row);
   }
-}
 
-function resetTelemetry() {
-  $("m-best").textContent = "—";
-  $("m-score").textContent = "—";
-  $("m-depth").textContent = "—";
-  $("m-nodes").textContent = "—";
-  $("m-tt").textContent = "—";
-  $("m-time").textContent = "—";
-  $("pv-line").textContent = "—";
-  $("eval-bar-fill").style.height = "50%";
-  $("eval-bar-label").textContent = "0";
-  $("top-moves-list").innerHTML =
-    `<div class="empty-hint">点击「提示 Top-3」或让 AI 落子查看候选分析</div>`;
+  if (applyMove) {
+    selectedSquare = null;
+    hintMoves = [];
+    await transitionWithAnimation(prevState, data.state, data.best_notation);
+  } else {
+    hintMoves = data.top_moves || [];
+    soundEngine.playSelect();
+    renderBoard();
+  }
 }
 
 function startGame(kind, fen = "") {
   stopWatch();
+  isAnimating = false;
   currentGameKind = kind;
   selectedSquare = null;
+  lastMoveSquares = { from: null, to: null };
   hintMoves = [];
+  $("gameover-banner").hidden = true;
   resetTelemetry();
+
   document.querySelectorAll(".tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.game === kind);
   });
   renderPresets();
+
   const res = JSON.parse(engineMod.create_game(kind, fen));
   if (res.error) {
     showToast(res.error);
@@ -524,10 +906,13 @@ function runArenaInBrowser() {
     });
     html += `</tbody></table>`;
     out.innerHTML = html;
+    soundEngine.playSelect();
   }, 40);
 }
 
 async function init() {
+  $("svg-defs-host").innerHTML = createSharedSvgDefs();
+
   try {
     engineMod = await loadEngine();
   } catch (err) {
@@ -539,14 +924,36 @@ async function init() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.onclick = () => startGame(btn.dataset.game, "");
   });
+
+  $("theme-select").onchange = (e) => {
+    document.documentElement.dataset.theme = e.target.value;
+  };
+
+  $("btn-sfx-toggle").onclick = () => {
+    const next = !soundEngine.sfxEnabled;
+    soundEngine.setSfxEnabled(next);
+    $("btn-sfx-toggle").textContent = next ? "🔊 音效开" : "🔇 音效关";
+    $("btn-sfx-toggle").classList.toggle("active", next);
+    if (next) soundEngine.playSelect();
+  };
+
+  $("btn-bgm-toggle").onclick = async () => {
+    const on = await soundEngine.toggleBgm();
+    $("btn-bgm-toggle").textContent = on ? "🎵 BGM 开" : "🎵 BGM 关";
+    $("btn-bgm-toggle").classList.toggle("active", on);
+  };
+
   $("btn-ai-step").onclick = () => runAi(true);
   $("btn-hint").onclick = () => runAi(false);
   $("btn-undo").onclick = () => {
     stopWatch();
     hintMoves = [];
     selectedSquare = null;
+    lastMoveSquares = { from: null, to: null };
+    $("gameover-banner").hidden = true;
     const steps = $("play-mode").value.startsWith("human-") ? 2 : 1;
     currentState = JSON.parse(engineMod.undo_move(steps));
+    soundEngine.playUndo();
     renderStatus();
     renderBoard();
   };
@@ -554,11 +961,15 @@ async function init() {
     stopWatch();
     hintMoves = [];
     selectedSquare = null;
+    $("gameover-banner").hidden = true;
     currentState = JSON.parse(engineMod.redo_move());
+    soundEngine.playUndo();
     renderStatus();
     renderBoard();
   };
   $("btn-reset").onclick = () => startGame(currentGameKind, "");
+  $("btn-rematch").onclick = () => startGame(currentGameKind, "");
+  $("btn-close-banner").onclick = () => { $("gameover-banner").hidden = true; };
   $("btn-load-fen").onclick = () => startGame(currentGameKind, $("fen-input").value);
   $("btn-copy-fen").onclick = async () => {
     if (currentState?.fen) {
@@ -583,12 +994,13 @@ async function init() {
     } else {
       $("btn-watch-toggle").textContent = "暂停自动对弈";
       watchTimer = setInterval(() => {
+        if (isAnimating) return;
         if (!currentState || currentState.outcome !== "Ongoing") {
           stopWatch();
           return;
         }
         runAi(true);
-      }, 350);
+      }, 480);
     }
   };
   $("btn-run-arena").onclick = runArenaInBrowser;
