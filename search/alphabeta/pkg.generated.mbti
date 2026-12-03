@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/search/alphabeta"
+
+import {
+  "dingyinpc/moon-board-ai/core",
+  "dingyinpc/moon-board-ai/search/tt",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[G : @core.EvaluatableGame] search(G, config? : AlphaBetaConfig) -> @core.SearchResult
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AlphaBetaConfig {
+  max_depth : Int32
+  max_nodes : Int32
+  use_quiescence : Bool
+  max_qdepth : Int32
+  tt_size_pow2 : Int32
+  top_k : Int32
+}
+pub fn AlphaBetaConfig::default() -> Self
+pub fn AlphaBetaConfig::new(max_depth? : Int32, max_nodes? : Int32, use_quiescence? : Bool, max_qdepth? : Int32, tt_size_pow2? : Int32, top_k? : Int32) -> Self
+
+pub struct AlphaBetaEngine {
+  config : AlphaBetaConfig
+  tt : @tt.TranspositionTable
+}
+pub fn AlphaBetaEngine::clear_tt(Self) -> Unit
+pub fn AlphaBetaEngine::new(config? : AlphaBetaConfig) -> Self
+pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search(Self, G) -> @core.SearchResult
+
+// Type aliases
+
+// Traits
