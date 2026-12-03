@@ -1,0 +1,110 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/core"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const INF_SCORE : Int32 = 10000000
+
+pub const MATE_SCORE : Int32 = 1000000
+
+pub const MATE_THRESHOLD : Int32 = 900000
+
+pub const NO_ACTION_RAW : Int32 = -1
+
+pub fn is_mate_score(Int32) -> Bool
+
+pub fn mate_in_moves(Int32) -> Int32?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Action(Int32)
+pub fn Action::is_valid(Self) -> Bool
+pub fn Action::new(Int32) -> Self
+pub fn Action::none() -> Self
+pub fn Action::raw(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GameOutcome {
+  Ongoing
+  Win(Side)
+  Draw
+}
+pub fn GameOutcome::is_terminal(Self) -> Bool
+pub fn GameOutcome::reward_for(Self, Side) -> Double?
+
+#derive(Eq, @debug.Debug)
+pub struct Rng {
+  mut state : UInt64
+}
+pub fn Rng::new(UInt64) -> Self
+pub fn Rng::next_double(Self) -> Double
+pub fn Rng::next_int(Self, Int32) -> Int32
+pub fn Rng::next_u64(Self) -> UInt64
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ScoredMove {
+  action : Action
+  notation : String
+  score : Int32
+  visits : Int32
+  win_rate : Double
+  pv : Array[Action]
+}
+pub fn ScoredMove::new(Action, String, Int32, visits? : Int32, win_rate? : Double, pv? : Array[Action]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SearchResult {
+  best_action : Action?
+  best_notation : String
+  score : Int32
+  pv : Array[Action]
+  pv_notations : Array[String]
+  top_moves : Array[ScoredMove]
+  stats : SearchStats
+}
+pub fn SearchResult::empty() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SearchStats {
+  nodes : Int32
+  qnodes : Int32
+  tt_hits : Int32
+  tt_cutoffs : Int32
+  completed_depth : Int32
+  simulations : Int32
+}
+pub fn SearchStats::empty() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Side {
+  First
+  Second
+}
+pub fn Side::index(Self) -> Int32
+pub fn Side::opposite(Self) -> Self
+
+// Type aliases
+
+// Traits
+pub(open) trait BoardGame {
+  fn game_name(Self) -> String
+  fn side_to_move(Self) -> Side
+  fn legal_moves(Self) -> Array[Action]
+  fn apply_move(Self, Action) -> Self
+  fn outcome(Self) -> GameOutcome
+  fn position_hash(Self) -> UInt64
+  fn format_move(Self, Action) -> String
+  fn parse_move(Self, String) -> Action?
+  fn render(Self) -> String
+}
+
+pub(open) trait EvaluatableGame : BoardGame {
+  fn evaluate(Self) -> Int32
+  fn tactical_moves(Self) -> Array[Action]
+  fn move_priority(Self, Action) -> Int32
+}
