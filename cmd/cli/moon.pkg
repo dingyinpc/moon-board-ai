@@ -1,7 +1,10 @@
 import {
   "dingyinpc/moon-board-ai" @board_ai,
+  "dingyinpc/moon-board-ai/arena",
   "dingyinpc/moon-board-ai/core",
   "dingyinpc/moon-board-ai/games/chess",
+  "dingyinpc/moon-board-ai/games/gomoku",
+  "dingyinpc/moon-board-ai/games/xiangqi",
   "dingyinpc/moon-board-ai/sdk",
   "moonbitlang/core/env",
 }

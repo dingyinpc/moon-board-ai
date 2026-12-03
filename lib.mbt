@@ -25,12 +25,38 @@ pub fn chess_session_from_fen(
 }
 
 ///|
+/// Creates a new Chinese Chess (Xiangqi) session from the standard initial position.
+pub fn new_xiangqi_session() -> @sdk.GameSession[@xiangqi.XiangqiGame] {
+  @sdk.GameSession::new(@xiangqi.XiangqiGame::initial())
+}
+
+///|
+/// Creates a Chinese Chess (Xiangqi) session initialized from a XiangqiFEN string.
+pub fn xiangqi_session_from_fen(
+  fen : String,
+) -> Result[@sdk.GameSession[@xiangqi.XiangqiGame], String] {
+  match @xiangqi.XiangqiGame::from_fen(fen) {
+    Ok(g) => Ok(@sdk.GameSession::new(g))
+    Err(e) => Err(e)
+  }
+}
+
+///|
 /// Creates a lightweight UCI protocol session for International Chess.
 pub fn new_uci_session(
   default_depth~ : Int32 = 3,
   mcts_sims~ : Int32 = 300,
 ) -> @uci.UciSession {
   @uci.UciSession::new(default_depth~, mcts_sims~)
+}
+
+///|
+/// Creates a lightweight UCCI protocol session for Chinese Chess (Xiangqi).
+pub fn new_ucci_session(
+  default_depth~ : Int32 = 3,
+  mcts_sims~ : Int32 = 200,
+) -> @ucci.UcciSession {
+  @ucci.UcciSession::new(default_depth~, mcts_sims~)
 }
 
 ///|
@@ -96,4 +122,20 @@ pub fn[G : @core.EvaluatableGame] search_best(
   engine : @baselines.EngineKind,
 ) -> @core.SearchResult {
   @baselines.search_best(game, engine)
+}
+
+///|
+/// Runs an automated round-robin Arena tournament across multiple named engines.
+pub fn[G : @core.EvaluatableGame] run_arena(
+  initial_game : G,
+  competitors : Array[@arena.NamedEngine],
+  games_per_pair~ : Int32 = 2,
+  swap_sides~ : Bool = true,
+  max_plies~ : Int32 = 60,
+) -> @arena.TournamentReport {
+  @arena.run_round_robin(
+    initial_game,
+    competitors,
+    config=@arena.ArenaConfig::new(games_per_pair~, swap_sides~, max_plies~),
+  )
 }

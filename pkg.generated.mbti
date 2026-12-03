@@ -2,9 +2,12 @@
 package "dingyinpc/moon-board-ai"
 
 import {
+  "dingyinpc/moon-board-ai/arena",
   "dingyinpc/moon-board-ai/core",
   "dingyinpc/moon-board-ai/games/chess",
   "dingyinpc/moon-board-ai/games/gomoku",
+  "dingyinpc/moon-board-ai/games/xiangqi",
+  "dingyinpc/moon-board-ai/protocol/ucci",
   "dingyinpc/moon-board-ai/protocol/uci",
   "dingyinpc/moon-board-ai/sdk",
   "dingyinpc/moon-board-ai/search/baselines",
@@ -23,11 +26,19 @@ pub fn new_chess_session() -> @sdk.GameSession[@chess.ChessGame]
 
 pub fn new_gomoku_session(size? : Int32, candidate_radius? : Int32) -> @sdk.GameSession[@gomoku.GomokuGame]
 
+pub fn new_ucci_session(default_depth? : Int32, mcts_sims? : Int32) -> @ucci.UcciSession
+
 pub fn new_uci_session(default_depth? : Int32, mcts_sims? : Int32) -> @uci.UciSession
+
+pub fn new_xiangqi_session() -> @sdk.GameSession[@xiangqi.XiangqiGame]
 
 pub fn random_engine(seed? : UInt64) -> @baselines.EngineKind
 
+pub fn[G : @core.EvaluatableGame] run_arena(G, Array[@arena.NamedEngine], games_per_pair? : Int32, swap_sides? : Bool, max_plies? : Int32) -> @arena.TournamentReport
+
 pub fn[G : @core.EvaluatableGame] search_best(G, @baselines.EngineKind) -> @core.SearchResult
+
+pub fn xiangqi_session_from_fen(String) -> Result[@sdk.GameSession[@xiangqi.XiangqiGame], String]
 
 // Errors
 

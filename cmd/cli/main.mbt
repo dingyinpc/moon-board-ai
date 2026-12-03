@@ -54,7 +54,6 @@ fn parse_int_arg(s : String, fallback : Int32) -> Int32 {
 ///|
 fn run_chess_showcase() -> Unit {
   println("moon-board-ai | International Chess Showcase\n")
-  // 1. Forced Mate in 2
   let m2_fen = "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1"
   match @chess.ChessGame::from_fen(m2_fen) {
     Ok(g) => {
@@ -67,7 +66,6 @@ fn run_chess_showcase() -> Unit {
     }
     Err(e) => println("FEN error: \{e}")
   }
-  // 2. Quiescence Search Queen Trap Verification
   let trap_fen = "4k3/8/2p5/3p4/3Q4/8/8/4K3 w - - 0 1"
   match @chess.ChessGame::from_fen(trap_fen) {
     Ok(g) => {
@@ -78,6 +76,27 @@ fn run_chess_showcase() -> Unit {
       print_search_report("Chess Quiescence Trap Avoidance (depth=2)", res)
     }
     Err(e) => println("FEN error: \{e}")
+  }
+}
+
+///|
+fn run_xiangqi_showcase() -> Unit {
+  println("moon-board-ai | Chinese Chess (Xiangqi) Showcase\n")
+  let mate_fen = "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1"
+  match @xiangqi.XiangqiGame::from_fen(mate_fen) {
+    Ok(g) => {
+      println(g.render())
+      let res = @board_ai.search_best(
+        g,
+        @board_ai.alphabeta_engine(max_depth=2, top_k=3),
+      )
+      match res.best_action {
+        Some(act) => println("Chinese Notation: \{g.format_move_chinese(act)}")
+        None => ()
+      }
+      print_search_report("Xiangqi Double-Rook Mate-in-1", res)
+    }
+    Err(e) => println("Xiangqi FEN error: \{e}")
   }
 }
 
@@ -113,7 +132,27 @@ fn run_fen_analyzer(fen : String, depth : Int32) -> Unit {
       )
       print_search_report("Chess FEN Analysis (depth=\{depth})", res)
     }
-    Err(e) => println("Invalid FEN: \{e}")
+    Err(e) => println("Invalid Chess FEN: \{e}")
+  }
+}
+
+///|
+fn run_xfen_analyzer(fen : String, depth : Int32) -> Unit {
+  match @xiangqi.XiangqiGame::from_fen(fen) {
+    Ok(g) => {
+      println(g.render())
+      println("XiangqiFEN: \{g.to_fen()}\n")
+      let res = @board_ai.search_best(
+        g,
+        @board_ai.alphabeta_engine(max_depth=depth, top_k=3),
+      )
+      match res.best_action {
+        Some(act) => println("Chinese Notation: \{g.format_move_chinese(act)}")
+        None => ()
+      }
+      print_search_report("Xiangqi FEN Analysis (depth=\{depth})", res)
+    }
+    Err(e) => println("Invalid Xiangqi FEN: \{e}")
   }
 }
 
@@ -135,6 +174,53 @@ fn run_uci_demo() -> Unit {
       break
     }
   }
+  println("")
+}
+
+///|
+fn run_ucci_demo() -> Unit {
+  println("moon-board-ai | Lightweight UCCI Protocol Transcript\n")
+  let ucci = @board_ai.new_ucci_session(default_depth=2)
+  let script = [
+    "ucci", "isready", "position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1", "go depth 2",
+    "position startpos moves h2e2 h9g7", "go depth 2", "quit",
+  ]
+  for cmd in script {
+    println("> \{cmd}")
+    let (lines, should_quit) = ucci.handle_line(cmd)
+    for out in lines {
+      println("< \{out}")
+    }
+    if should_quit {
+      break
+    }
+  }
+  println("")
+}
+
+///|
+fn run_arena_demo() -> Unit {
+  println("moon-board-ai | Multi-Algorithm Arena Round-Robin (9x9 Gomoku)\n")
+  let competitors : Array[@arena.NamedEngine] = [
+    @arena.NamedEngine::new(
+      "AlphaBeta-d2",
+      @board_ai.alphabeta_engine(max_depth=2, use_quiescence=false, top_k=1),
+    ),
+    @arena.NamedEngine::new(
+      "MCTS-40",
+      @board_ai.mcts_engine(simulations=40, max_rollout_steps=20, seed=7UL),
+    ),
+    @arena.NamedEngine::new("Greedy", @board_ai.greedy_engine(top_k=1)),
+    @arena.NamedEngine::new("Random", @board_ai.random_engine(seed=11UL)),
+  ]
+  let report = @board_ai.run_arena(
+    @gomoku.GomokuGame::new(size=9),
+    competitors,
+    games_per_pair=2,
+    swap_sides=true,
+    max_plies=45,
+  )
+  println(report.to_markdown())
 }
 
 ///|
@@ -142,14 +228,18 @@ fn main {
   let args = @env.args()
   if args.length() <= 1 {
     run_chess_showcase()
+    run_xiangqi_showcase()
     run_gomoku_showcase()
-    run_uci_demo()
+    run_arena_demo()
     return
   }
   match args[1] {
     "chess" => run_chess_showcase()
+    "xiangqi" => run_xiangqi_showcase()
     "gomoku" => run_gomoku_showcase()
     "uci-demo" => run_uci_demo()
+    "ucci-demo" => run_ucci_demo()
+    "arena" => run_arena_demo()
     "fen" =>
       if args.length() >= 3 {
         let depth = if args.length() >= 4 {
@@ -161,19 +251,46 @@ fn main {
       } else {
         println("Usage: moon run cmd/cli -- fen \"<FEN>\" [depth]")
       }
+    "xfen" =>
+      if args.length() >= 3 {
+        let depth = if args.length() >= 4 {
+          parse_int_arg(args[3], 3)
+        } else {
+          3
+        }
+        run_xfen_analyzer(args[2], depth)
+      } else {
+        println("Usage: moon run cmd/cli -- xfen \"<XiangqiFEN>\" [depth]")
+      }
     _ => {
       println("moon-board-ai CLI")
       println("Commands:")
-      println("  moon run cmd/cli                      Run all showcases")
       println(
-        "  moon run cmd/cli -- chess             Run Chess tactical showcase",
-      )
-      println("  moon run cmd/cli -- gomoku            Run Gomoku AI showcase")
-      println(
-        "  moon run cmd/cli -- fen \"<FEN>\" [d]   Analyze a Chess FEN position",
+        "  moon run cmd/cli                         Run full multi-game & Arena showcase",
       )
       println(
-        "  moon run cmd/cli -- uci-demo          Run scripted UCI protocol transcript",
+        "  moon run cmd/cli -- chess                Run Chess tactical showcase",
+      )
+      println(
+        "  moon run cmd/cli -- xiangqi              Run Xiangqi tactical showcase",
+      )
+      println(
+        "  moon run cmd/cli -- gomoku               Run Gomoku AI showcase",
+      )
+      println(
+        "  moon run cmd/cli -- arena                Run 4-algorithm Arena benchmark",
+      )
+      println(
+        "  moon run cmd/cli -- fen \"<FEN>\" [d]      Analyze an International Chess FEN",
+      )
+      println(
+        "  moon run cmd/cli -- xfen \"<XFEN>\" [d]    Analyze a Chinese Chess FEN",
+      )
+      println(
+        "  moon run cmd/cli -- uci-demo             Run UCI protocol transcript",
+      )
+      println(
+        "  moon run cmd/cli -- ucci-demo            Run UCCI protocol transcript",
       )
     }
   }
