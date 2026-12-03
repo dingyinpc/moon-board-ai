@@ -17,6 +17,7 @@ pub struct UcciSession {
   mut default_depth : Int32
   mut engine_mode : String
   mut mcts_sims : Int32
+  mut banned_moves : Array[String]
 }
 pub fn UcciSession::current_fen(Self) -> String
 pub fn UcciSession::handle_line(Self, String) -> (Array[String], Bool)

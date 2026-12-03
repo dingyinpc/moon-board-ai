@@ -1,12 +1,13 @@
 ///|
 /// Stateful lightweight Universal Chinese Chess Interface (UCCI) session for `XiangqiGame`.
-/// Pure line-in / lines-out handler portable across CLI, Web, and automated tests.
+/// Pure line-in / lines-out handler portable across CLI, GUI wrappers, Web, and tests.
 pub struct UcciSession {
   mut game : @xiangqi.XiangqiGame
   mut ab_engine : @alphabeta.AlphaBetaEngine
   mut default_depth : Int32
   mut engine_mode : String // "alphabeta" | "mcts" | "greedy" | "random"
   mut mcts_sims : Int32
+  mut banned_moves : Array[String]
 }
 
 ///|
@@ -27,6 +28,7 @@ pub fn UcciSession::new(
     } else {
       mcts_sims
     },
+    banned_moves: [],
   }
 }
 
@@ -41,7 +43,7 @@ fn split_ws(line : String) -> Array[String] {
   let cur = StringBuilder()
   let mut has_chars = false
   for ch in line {
-    if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+    if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\u{FEFF}' {
       if has_chars {
         out.push(cur.to_string())
         cur.reset()
@@ -59,7 +61,7 @@ fn split_ws(line : String) -> Array[String] {
 }
 
 ///|
-fn parse_positive_int(s : String) -> Int32? {
+fn parse_nonneg_int(s : String) -> Int32? {
   if s.length() == 0 {
     return None
   }
@@ -84,6 +86,27 @@ fn join_strings(items : Array[String], sep : String) -> String {
     buf.write_string(items[i])
   }
   buf.to_string()
+}
+
+///|
+fn ucci_time_to_limits(budget_ms : Int32) -> (Int32, Int32) {
+  if budget_ms <= 250 {
+    (2, 12000)
+  } else if budget_ms <= 1000 {
+    (3, 55000)
+  } else {
+    (3, 180000)
+  }
+}
+
+///|
+fn is_banned(banned : Array[String], mv : String) -> Bool {
+  for b in banned {
+    if b == mv {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -125,6 +148,7 @@ fn UcciSession::handle_position(
     }
   }
   self.game = base_game
+  self.banned_moves = []
   []
 }
 
@@ -133,18 +157,19 @@ fn UcciSession::handle_setoption(
   self : UcciSession,
   tokens : Array[String],
 ) -> Array[String] {
-  // Supports both UCCI `setoption <key> <val>` and UCI `setoption name <key> value <val>`
   let (opt_name, opt_val) = if tokens.length() >= 5 &&
     tokens[1] == "name" &&
     tokens[3] == "value" {
     (tokens[2].to_lower(), tokens[4].to_lower())
   } else if tokens.length() >= 3 {
     (tokens[1].to_lower(), tokens[2].to_lower())
+  } else if tokens.length() == 2 && tokens[1].to_lower() == "newgame" {
+    ("newgame", "")
   } else {
-    return ["info string malformed setoption"]
+    return []
   }
   if opt_name == "depth" {
-    match parse_positive_int(opt_val) {
+    match parse_nonneg_int(opt_val) {
       Some(d) =>
         if d >= 1 && d <= 10 {
           self.default_depth = d
@@ -164,13 +189,14 @@ fn UcciSession::handle_setoption(
       return ["info string unknown engine mode: \{opt_val}"]
     }
   } else if opt_name == "simulations" {
-    match parse_positive_int(opt_val) {
+    match parse_nonneg_int(opt_val) {
       Some(s) => if s >= 10 { self.mcts_sims = s }
       None => return ["info string invalid simulations value"]
     }
   } else if opt_name == "newgame" {
     self.game = @xiangqi.XiangqiGame::initial()
     self.ab_engine.clear_tt()
+    self.banned_moves = []
   }
   []
 }
@@ -183,23 +209,62 @@ fn UcciSession::handle_go(
   let mut depth = self.default_depth
   let mut max_nodes = 400000
   let mut sims = self.mcts_sims
+  let mut explicit_depth = false
+  let mut explicit_nodes = false
+  let mut time_ms = -1
+  let mut movetime = -1
+  let mut inc_ms = 0
+  let mut movestogo = 25
   let mut i = 1
-  while i + 1 < tokens.length() {
-    if tokens[i] == "depth" {
-      match parse_positive_int(tokens[i + 1]) {
-        Some(d) => if d >= 1 { depth = d }
+  while i < tokens.length() {
+    let tok = tokens[i]
+    if tok == "depth" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(d) =>
+          if d >= 1 {
+            depth = d
+            explicit_depth = true
+          }
         None => ()
       }
       i += 2
-    } else if tokens[i] == "nodes" {
-      match parse_positive_int(tokens[i + 1]) {
-        Some(n) => if n >= 1 { max_nodes = n }
+    } else if tok == "nodes" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(n) =>
+          if n >= 1 {
+            max_nodes = n
+            explicit_nodes = true
+          }
         None => ()
       }
       i += 2
-    } else if tokens[i] == "simulations" {
-      match parse_positive_int(tokens[i + 1]) {
+    } else if tok == "simulations" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
         Some(s) => if s >= 10 { sims = s }
+        None => ()
+      }
+      i += 2
+    } else if tok == "movetime" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => movetime = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "time" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => time_ms = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "increment" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => inc_ms = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "movestogo" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(m) => if m >= 1 { movestogo = m }
         None => ()
       }
       i += 2
@@ -207,8 +272,28 @@ fn UcciSession::handle_go(
       i += 1
     }
   }
+  if !explicit_depth && !explicit_nodes {
+    let budget = if movetime >= 0 {
+      movetime
+    } else if time_ms >= 0 {
+      time_ms / movestogo + inc_ms / 2
+    } else {
+      -1
+    }
+    if budget >= 0 {
+      let (td, tn) = ucci_time_to_limits(budget)
+      depth = td
+      max_nodes = tn
+    }
+  }
+  let top_k = if self.banned_moves.length() > 0 {
+    self.banned_moves.length() + 3
+  } else {
+    1
+  }
   let res = if self.engine_mode == "alphabeta" {
-    if depth == self.ab_engine.config.max_depth &&
+    if top_k == 1 &&
+      depth == self.ab_engine.config.max_depth &&
       max_nodes == self.ab_engine.config.max_nodes {
       self.ab_engine.search(self.game)
     } else {
@@ -217,19 +302,21 @@ fn UcciSession::handle_go(
         config=@alphabeta.AlphaBetaConfig::new(
           max_depth=depth,
           max_nodes~,
-          top_k=1,
+          top_k~,
         ),
       )
     }
   } else if self.engine_mode == "mcts" {
     @baselines.search_best(
       self.game,
-      @baselines.EngineKind::Mcts(@mcts.MctsConfig::new(simulations=sims)),
+      @baselines.EngineKind::Mcts(
+        @mcts.MctsConfig::new(simulations=sims, top_k~),
+      ),
     )
   } else if self.engine_mode == "greedy" {
     @baselines.search_best(
       self.game,
-      @baselines.EngineKind::Greedy(@baselines.GreedyConfig::new()),
+      @baselines.EngineKind::Greedy(@baselines.GreedyConfig::new(top_k~)),
     )
   } else {
     @baselines.search_best(
@@ -240,13 +327,43 @@ fn UcciSession::handle_go(
   match res.best_action {
     None => ["nobestmove"]
     Some(_) => {
-      let score_str = match @core.mate_in_moves(res.score) {
-        Some(m) => "mate \{m}"
-        None => "\{res.score}"
+      // Respect UCCI `banmoves` if the best move was banned
+      let mut chosen_notation = res.best_notation
+      let mut chosen_score = res.score
+      let mut pv_str = join_strings(res.pv_notations, " ")
+      if self.banned_moves.length() > 0 &&
+        is_banned(self.banned_moves, chosen_notation) {
+        let mut found = false
+        for cand in res.top_moves {
+          if !is_banned(self.banned_moves, cand.notation) {
+            chosen_notation = cand.notation
+            chosen_score = cand.score
+            pv_str = cand.notation
+            found = true
+            break
+          }
+        }
+        if !found {
+          for mv in self.game.legal_moves() {
+            let s = self.game.format_move(mv)
+            if !is_banned(self.banned_moves, s) {
+              chosen_notation = s
+              pv_str = s
+              found = true
+              break
+            }
+          }
+        }
+        if !found {
+          return ["nobestmove"]
+        }
       }
-      let pv_str = join_strings(res.pv_notations, " ")
+      let score_str = match @core.mate_in_moves(chosen_score) {
+        Some(m) => "mate \{m}"
+        None => "\{chosen_score}"
+      }
       let info = "info depth \{res.stats.completed_depth} score \{score_str} nodes \{res.stats.nodes} pv \{pv_str}"
-      [info, "bestmove \{res.best_notation}"]
+      [info, "bestmove \{chosen_notation}"]
     }
   }
 }
@@ -275,8 +392,17 @@ pub fn UcciSession::handle_line(
       )
     "isready" => (["readyok"], false)
     "position" => (self.handle_position(tokens), false)
+    "banmoves" => {
+      let banned : Array[String] = []
+      for i in 1..<tokens.length() {
+        banned.push(tokens[i].to_lower())
+      }
+      self.banned_moves = banned
+      ([], false)
+    }
     "setoption" => (self.handle_setoption(tokens), false)
     "go" => (self.handle_go(tokens), false)
+    "stop" | "ponderhit" => ([], false)
     "d" => ([self.game.render(), "Fen: \{self.game.to_fen()}"], false)
     "quit" => (["bye"], true)
     _ => (["info string unknown command: \{tokens[0]}"], false)

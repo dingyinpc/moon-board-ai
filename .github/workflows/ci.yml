@@ -38,8 +38,15 @@ jobs:
       - name: Test (js)
         run: moon test --target js --deny-warn
 
-      - name: Build Web JS ESM bridge
-        run: moon build bridge/web --target js --release
+      - name: Build Web & Stdio JS ESM bridges
+        run: |
+          moon build bridge/web --target js --release
+          moon build bridge/stdio --target js --release
+
+      - name: Smoke-test live stdin/stdout UCI and UCCI engines
+        run: |
+          printf "uci\nisready\nposition fen 3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1\ngo depth 4\nquit\n" | node bin/moon-uci.mjs | grep -q "bestmove e2e8"
+          printf "ucci\nisready\nposition fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1\ngo depth 2\nquit\n" | node bin/moon-ucci.mjs | grep -q "bestmove b0b9"
 
       - name: Verify generated .mbti interfaces are up to date
         run: |

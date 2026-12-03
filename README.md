@@ -102,7 +102,19 @@ moon run cmd/cli -- fen "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1" 4
 moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 ```
 
-### 3. 启动浏览器可视化对战台（零前端构建依赖）
+### 3. 启动真实 UCI / UCCI 标准输入输出引擎（可接入 CuteChess / 象棋巫师）
+
+```powershell
+# 编译 MoonBit 桥接模块（同时产出 web/engine.js 与 bridge/stdio）
+.\web\build.ps1
+
+# 直接运行实时 stdin/stdout 引擎（或将其路径配置到 CuteChess / Arena / 象棋巫师 / BHGUI）
+.\bin\moon-uci.cmd     # 国际象棋 UCI 引擎（支持 wtime/btime/movetime/depth/stop）
+.\bin\moon-ucci.cmd    # 中国象棋 UCCI 引擎（支持 time/increment/banmoves/depth/stop）
+# Linux/macOS 可直接运行: node bin/moon-uci.mjs / node bin/moon-ucci.mjs
+```
+
+### 4. 启动浏览器可视化对战台（零前端构建依赖）
 
 ```powershell
 # 1. 编译 MoonBit JS 桥接模块到 web/engine.js

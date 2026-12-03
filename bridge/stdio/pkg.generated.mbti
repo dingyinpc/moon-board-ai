@@ -1,0 +1,15 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "dingyinpc/moon-board-ai/bridge/stdio"
+
+// Values
+pub fn ucci_handle_line(String) -> String
+
+pub fn uci_handle_line(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

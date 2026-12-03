@@ -474,11 +474,26 @@ function runAi(applyMove) {
   }
 }
 
+function resetTelemetry() {
+  $("m-best").textContent = "—";
+  $("m-score").textContent = "—";
+  $("m-depth").textContent = "—";
+  $("m-nodes").textContent = "—";
+  $("m-tt").textContent = "—";
+  $("m-time").textContent = "—";
+  $("pv-line").textContent = "—";
+  $("eval-bar-fill").style.height = "50%";
+  $("eval-bar-label").textContent = "0";
+  $("top-moves-list").innerHTML =
+    `<div class="empty-hint">点击「提示 Top-3」或让 AI 落子查看候选分析</div>`;
+}
+
 function startGame(kind, fen = "") {
   stopWatch();
   currentGameKind = kind;
   selectedSquare = null;
   hintMoves = [];
+  resetTelemetry();
   document.querySelectorAll(".tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.game === kind);
   });

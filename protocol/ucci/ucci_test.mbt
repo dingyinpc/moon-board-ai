@@ -21,14 +21,21 @@ test "UCCI handshake, position fen, forced mate, and quit" {
 }
 
 ///|
-test "UCCI startpos moves replay and setoption engine switch" {
+test "UCCI banmoves, go time, stop, and startpos moves replay" {
   let ucci = @ucci.UcciSession::new(default_depth=2)
+  // Ban the winning move b0b9 to verify banmoves filtering
+  ignore(ucci.handle_line("position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1"))
+  ignore(ucci.handle_line("banmoves b0b9"))
+  let (banned_out, _) = ucci.handle_line("go depth 2")
+  assert_not_eq(banned_out[1], "bestmove b0b9")
+  assert_true(banned_out[1].has_prefix("bestmove "))
+  // Timed command & stop
   let (err, _) = ucci.handle_line("position startpos moves h2e2 h9g7")
   assert_eq(err.length(), 0)
-  assert_true(ucci.current_fen().contains(" w "))
-  let (opt_err, _) = ucci.handle_line("setoption engine greedy")
-  assert_eq(opt_err.length(), 0)
-  let (go_out, _) = ucci.handle_line("go")
-  assert_eq(go_out.length(), 2)
-  assert_true(go_out[1].has_prefix("bestmove "))
+  let (time_out, _) = ucci.handle_line("go time 3000 increment 100")
+  assert_eq(time_out.length(), 2)
+  assert_true(time_out[1].has_prefix("bestmove "))
+  let (stop_out, quit_flag) = ucci.handle_line("stop")
+  assert_eq(stop_out.length(), 0)
+  assert_false(quit_flag)
 }

@@ -1,6 +1,6 @@
 ///|
 /// Stateful lightweight Universal Chess Interface (UCI) session for `ChessGame`.
-/// Pure line-in / lines-out design makes it portable across CLI, Web, and automated tests.
+/// Pure line-in / lines-out design makes it portable across CLI, GUI wrappers, Web, and tests.
 pub struct UciSession {
   mut game : @chess.ChessGame
   mut ab_engine : @alphabeta.AlphaBetaEngine
@@ -41,7 +41,7 @@ fn split_ws(line : String) -> Array[String] {
   let cur = StringBuilder()
   let mut has_chars = false
   for ch in line {
-    if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+    if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\u{FEFF}' {
       if has_chars {
         out.push(cur.to_string())
         cur.reset()
@@ -59,7 +59,7 @@ fn split_ws(line : String) -> Array[String] {
 }
 
 ///|
-fn parse_positive_int(s : String) -> Int32? {
+fn parse_nonneg_int(s : String) -> Int32? {
   if s.length() == 0 {
     return None
   }
@@ -84,6 +84,21 @@ fn join_strings(items : Array[String], sep : String) -> String {
     buf.write_string(items[i])
   }
   buf.to_string()
+}
+
+///|
+/// Maps a per-move time budget in milliseconds to a safe `(depth, max_nodes)` pair
+/// so real UCI GUIs (CuteChess / Arena) stay responsive and never flag on time.
+fn time_budget_to_search_limits(budget_ms : Int32) -> (Int32, Int32) {
+  if budget_ms <= 200 {
+    (2, 12000)
+  } else if budget_ms <= 800 {
+    (3, 50000)
+  } else if budget_ms <= 2500 {
+    (4, 160000)
+  } else {
+    (4, 350000)
+  }
 }
 
 ///|
@@ -133,7 +148,6 @@ fn UciSession::handle_setoption(
   self : UciSession,
   tokens : Array[String],
 ) -> Array[String] {
-  // Format: setoption name <Name> value <Value>
   let mut name_idx = -1
   let mut val_idx = -1
   for i in 1..<tokens.length() {
@@ -144,12 +158,12 @@ fn UciSession::handle_setoption(
     }
   }
   if name_idx < 0 || val_idx < 0 || val_idx >= tokens.length() {
-    return ["info string malformed setoption"]
+    return []
   }
   let opt_name = tokens[name_idx].to_lower()
   let opt_val = tokens[val_idx].to_lower()
   if opt_name == "depth" {
-    match parse_positive_int(opt_val) {
+    match parse_nonneg_int(opt_val) {
       Some(d) =>
         if d >= 1 && d <= 12 {
           self.default_depth = d
@@ -169,7 +183,7 @@ fn UciSession::handle_setoption(
       return ["info string unknown engine mode: \{opt_val}"]
     }
   } else if opt_name == "simulations" {
-    match parse_positive_int(opt_val) {
+    match parse_nonneg_int(opt_val) {
       Some(s) => if s >= 10 { self.mcts_sims = s }
       None => return ["info string invalid simulations value"]
     }
@@ -185,28 +199,97 @@ fn UciSession::handle_go(
   let mut depth = self.default_depth
   let mut max_nodes = 500000
   let mut sims = self.mcts_sims
+  let mut explicit_depth = false
+  let mut explicit_nodes = false
+  let mut movetime = -1
+  let mut wtime = -1
+  let mut btime = -1
+  let mut winc = 0
+  let mut binc = 0
+  let mut movestogo = 25
   let mut i = 1
-  while i + 1 < tokens.length() {
-    if tokens[i] == "depth" {
-      match parse_positive_int(tokens[i + 1]) {
-        Some(d) => if d >= 1 { depth = d }
+  while i < tokens.length() {
+    let tok = tokens[i]
+    if tok == "depth" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(d) =>
+          if d >= 1 {
+            depth = d
+            explicit_depth = true
+          }
         None => ()
       }
       i += 2
-    } else if tokens[i] == "nodes" {
-      match parse_positive_int(tokens[i + 1]) {
-        Some(n) => if n >= 1 { max_nodes = n }
+    } else if tok == "nodes" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(n) =>
+          if n >= 1 {
+            max_nodes = n
+            explicit_nodes = true
+          }
         None => ()
       }
       i += 2
-    } else if tokens[i] == "simulations" {
-      match parse_positive_int(tokens[i + 1]) {
+    } else if tok == "simulations" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
         Some(s) => if s >= 10 { sims = s }
+        None => ()
+      }
+      i += 2
+    } else if tok == "movetime" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => movetime = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "wtime" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => wtime = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "btime" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => btime = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "winc" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => winc = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "binc" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(ms) => binc = ms
+        None => ()
+      }
+      i += 2
+    } else if tok == "movestogo" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(m) => if m >= 1 { movestogo = m }
         None => ()
       }
       i += 2
     } else {
       i += 1
+    }
+  }
+  if !explicit_depth && !explicit_nodes {
+    let budget_ms = if movetime >= 0 {
+      movetime
+    } else if self.game.side_to_move() == @core.Side::First && wtime >= 0 {
+      wtime / movestogo + winc / 2
+    } else if self.game.side_to_move() == @core.Side::Second && btime >= 0 {
+      btime / movestogo + binc / 2
+    } else {
+      -1
+    }
+    if budget_ms >= 0 {
+      let (td, tn) = time_budget_to_search_limits(budget_ms)
+      depth = td
+      max_nodes = tn
     }
   }
   let res = if self.engine_mode == "alphabeta" {
@@ -285,6 +368,7 @@ pub fn UciSession::handle_line(
     "position" => (self.handle_position(tokens), false)
     "setoption" => (self.handle_setoption(tokens), false)
     "go" => (self.handle_go(tokens), false)
+    "stop" | "ponderhit" => ([], false)
     "d" => ([self.game.render(), "Fen: \{self.game.to_fen()}"], false)
     "quit" => ([], true)
     _ => (["info string unknown command: \{tokens[0]}"], false)
