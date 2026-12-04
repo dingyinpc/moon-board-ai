@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Zero-dependency Python 1-ply tactical Greedy bot for moon-board-ai's `tools/ai_duel.py`.
-Demonstrates how a pure-stdlib Python AI script can parse FEN + legalmoves and defeat
+Zero-dependency Python 1-ply tactical Greedy demo bot for moon-board-ai.
+Demonstrates how a minimal pure-stdlib Python AI script can parse FEN + legalmoves and defeat
 random baselines in Chess, Xiangqi, and Gomoku.
 """
 

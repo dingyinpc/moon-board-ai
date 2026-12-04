@@ -1,12 +1,12 @@
-// Luxury Animated Front-End for dingyinpc/moon-board-ai
-// Combines MoonBit JS/Wasm Engine + Custom Vector SVG Pieces + Procedural Foley SFX/BGM + Piece Flight/Capture VFX
+// Interactive Visual Salon & Python Bot Studio for dingyinpc/moon-board-ai
+// Supports step-by-step Human-vs-MoonBit, Human-vs-Python, MoonBit-vs-Python, and Python-vs-Python live play!
 
 import {
   createSharedSvgDefs,
   renderChessPieceSvg,
   renderXiangqiPieceSvg,
   renderGomokuStoneSvg,
-} from "./pieces.js";
+} from "./pieces.js?v=20261204b";
 import { soundEngine } from "./audio.js";
 
 let engineMod = null;
@@ -24,9 +24,17 @@ async function loadEngine() {
     }
   }
   throw new Error(
-    "无法加载 MoonBit 编译产物。请先运行 `web/build.ps1` 并用静态服务器打开 web/。"
+    "无法加载 MoonBit 编译产物。请先运行 `web/build.ps1` 并通过 `python tools/web_studio.py` 启动。"
   );
 }
+
+const MOONBIT_ENGINES = [
+  { id: "moon:alphabeta", label: "🌙 MoonBit · Alpha-Beta（强搜+静态+TT）", short: "🌙 MoonBit Alpha-Beta", engine: "alphabeta" },
+  { id: "moon:beginner", label: "🌙 SDK 预设 · Beginner（新手）", short: "🌙 SDK Beginner", engine: "beginner" },
+  { id: "moon:intermediate", label: "🌙 SDK 预设 · Intermediate（进阶）", short: "🌙 SDK Intermediate", engine: "intermediate" },
+  { id: "moon:hard", label: "🌙 SDK 预设 · Hard（困难）", short: "🌙 SDK Hard", engine: "hard" },
+  { id: "moon:master", label: "🌙 SDK 预设 · Master（大师）", short: "🌙 SDK Master", engine: "master" },
+];
 
 const PRESETS = {
   chess: [
@@ -46,13 +54,34 @@ const PRESETS = {
   ],
 };
 
+// Embedded fallback template in case user downloads template in static-only mode
+const FALLBACK_TEMPLATE_PY = `#!/usr/bin/env python3
+"""moon-board-ai 极简 Python Bot 模板 — 拖入浏览器右侧「Python AI 脚本工坊」即可直接对弈"""
+import random
+
+def choose_move(state: dict) -> dict:
+    legal = state["legal_moves"]
+    mv = random.choice(legal)
+    return {"move": mv, "thought": f"从 {len(legal)} 步合法走法中选择 {mv}"}
+`;
+
 let currentGameKind = "chess";
+let currentStartFen = "";
 let currentState = null;
 let selectedSquare = null;
 let lastMoveSquares = { from: null, to: null };
 let hintMoves = [];
-let watchTimer = null;
+let moveActors = []; // [{ kind: "human"|"moon"|"python", name, timeMs }]
+
 let isAnimating = false;
+let isThinking = false;
+let isAutoPlaying = false;
+let autoTimer = null;
+let gameGeneration = 0;
+
+let studioOnline = false;
+let builtinBots = [];
+let importedBots = []; // [{ id, filename, label, protocol, description, lines, builtin }]
 
 const $ = (id) => document.getElementById(id);
 
@@ -61,15 +90,108 @@ function showToast(msg) {
   el.textContent = msg;
   el.hidden = false;
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => { el.hidden = true; }, 2800);
+  showToast._t = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
-function stopWatch() {
-  if (watchTimer) {
-    clearInterval(watchTimer);
-    watchTimer = null;
-    $("btn-watch-toggle").textContent = "开始自动对弈";
+function getStepDelayMs() {
+  return parseInt($("step-delay").value, 10) || 750;
+}
+
+function getSideLabels(game) {
+  if (game === "xiangqi") return { first: "红方 (Red)", second: "黑方 (Black)" };
+  if (game === "gomoku") return { first: "黑子 (先手)", second: "白子 (后手)" };
+  return { first: "白方 (White)", second: "黑方 (Black)" };
+}
+
+function getController(side) {
+  return side === "First" ? $("first-player").value : $("second-player").value;
+}
+
+function getControllerMeta(ctrlId) {
+  if (!ctrlId || ctrlId === "human") {
+    return { kind: "human", short: "👤 人类玩家", engine: null, bot: null };
   }
+  const moon = MOONBIT_ENGINES.find((e) => e.id === ctrlId);
+  if (moon) {
+    return { kind: "moon", short: moon.short, engine: moon.engine, bot: null };
+  }
+  const py = importedBots.find((b) => b.id === ctrlId) || builtinBots.find((b) => b.id === ctrlId);
+  if (py) {
+    return { kind: "python", short: `🐍 ${py.label || py.filename}`, engine: null, bot: py };
+  }
+  return { kind: "human", short: "👤 人类玩家", engine: null, bot: null };
+}
+
+function isHumanTurn() {
+  if (!currentState || currentState.outcome !== "Ongoing") return false;
+  return getController(currentState.turn) === "human";
+}
+
+function bothSidesAi() {
+  return $("first-player").value !== "human" && $("second-player").value !== "human";
+}
+
+function anySideAi() {
+  return $("first-player").value !== "human" || $("second-player").value !== "human";
+}
+
+function stopAutoPlay() {
+  isAutoPlaying = false;
+  if (autoTimer) {
+    clearTimeout(autoTimer);
+    autoTimer = null;
+  }
+  updateAutoPlayButton();
+}
+
+function updateAutoPlayButton() {
+  const btn = $("btn-auto-toggle");
+  const aiMatch = bothSidesAi();
+  btn.hidden = !aiMatch;
+  if (!aiMatch) return;
+  if (isAutoPlaying) {
+    btn.textContent = "⏸ 暂停自动对弈";
+    btn.classList.remove("primary");
+    btn.classList.add("danger");
+  } else {
+    btn.textContent = "▶ 开始自动对弈";
+    btn.classList.remove("danger");
+    btn.classList.add("primary");
+  }
+}
+
+function getShortSideNames(game) {
+  if (game === "xiangqi") return { first: "红", second: "黑" };
+  if (game === "gomoku") return { first: "黑", second: "白" };
+  return { first: "白", second: "黑" };
+}
+
+function renderMatchupBanner() {
+  const labels = getSideLabels(currentGameKind);
+  $("slot-first-role").textContent = `先手 · ${labels.first}`;
+  $("slot-second-role").textContent = `后手 · ${labels.second}`;
+
+  const ongoing = currentState && currentState.outcome === "Ongoing";
+  $("slot-first").classList.toggle("active-turn", Boolean(ongoing && currentState.turn === "First"));
+  $("slot-second").classList.toggle("active-turn", Boolean(ongoing && currentState.turn === "Second"));
+  updateAutoPlayButton();
+}
+
+function appendBotLog(lines, header = "") {
+  const box = $("bot-io-log");
+  const prefix = box.dataset.hasContent === "1" ? box.textContent + "\n" : "";
+  const chunk = (header ? `${header}\n` : "") + lines.join("\n");
+  const combined = (prefix + chunk).split("\n").slice(-60).join("\n");
+  box.textContent = combined;
+  box.dataset.hasContent = "1";
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearBotLog() {
+  const box = $("bot-io-log");
+  box.dataset.hasContent = "0";
+  box.textContent =
+    "导入并运行 Python 脚本后，这里将实时展示每一手发送给脚本的 FEN / 合法走法、脚本返回的 bestmove 与 MoonBit 规则裁判核验结果。";
 }
 
 function squareNameChess(row, col) {
@@ -112,36 +234,79 @@ function formatScore(score, mateIn) {
   if (mateIn !== null && mateIn !== undefined) {
     return mateIn > 0 ? `Mate +${mateIn}` : `Mated ${mateIn}`;
   }
+  if (score === null || score === undefined) return "—";
   return `${score >= 0 ? "+" : ""}${score} cp`;
 }
 
+function setEvalBarWinRate(firstPct, badgeText) {
+  const clamped = Math.max(0, Math.min(100, Math.round(firstPct)));
+  const secondPct = 100 - clamped;
+  const barHeight = Math.max(4, Math.min(96, clamped));
+  const names = getShortSideNames(currentGameKind);
+  $("eval-bar-fill").style.height = `${barHeight}%`;
+  $("eval-bar-label").textContent = badgeText;
+  $("eval-pct-first").textContent = `${names.first} ${clamped}%`;
+  $("eval-pct-second").textContent = `${names.second} ${secondPct}%`;
+}
+
 function updateEvalBar(score, mateIn, turn) {
+  if (currentState && currentState.outcome !== "Ongoing") {
+    if (currentState.outcome === "WinFirst") {
+      setEvalBarWinRate(100, "胜");
+      return;
+    }
+    if (currentState.outcome === "WinSecond") {
+      setEvalBarWinRate(0, "胜");
+      return;
+    }
+    setEvalBarWinRate(50, "和");
+    return;
+  }
+  if (score === null || score === undefined) return;
   let firstPct = 50;
+  let badge = "0";
   if (mateIn !== null && mateIn !== undefined) {
     const win = mateIn > 0;
-    firstPct = turn === "First" ? (win ? 97 : 3) : (win ? 3 : 97);
+    firstPct = turn === "First" ? (win ? 99 : 1) : (win ? 1 : 99);
+    badge = `M${Math.abs(mateIn)}`;
   } else {
     const firstScore = turn === "First" ? score : -score;
     const x = firstScore / 450;
     firstPct = Math.round(50 + 47 * (x / (1 + Math.abs(x))));
+    badge = firstScore > 0 ? `+${firstScore}` : `${firstScore}`;
   }
-  $("eval-bar-fill").style.height = `${Math.max(4, Math.min(96, firstPct))}%`;
-  $("eval-bar-label").textContent =
-    mateIn !== null && mateIn !== undefined ? `M${Math.abs(mateIn)}` : `${score}`;
+  setEvalBarWinRate(firstPct, badge);
+}
+
+function refreshLiveWinRate() {
+  if (!engineMod || !currentState) return;
+  if (currentState.outcome !== "Ongoing") {
+    updateEvalBar(0, null, currentState.turn);
+    return;
+  }
+  try {
+    const probe = JSON.parse(engineMod.compute_ai("alphabeta", 1, 1, false));
+    if (probe && !probe.error) {
+      updateEvalBar(probe.score, probe.mate_in, currentState.turn);
+    }
+  } catch (_) {
+    // keep current bar
+  }
 }
 
 function resetTelemetry() {
+  $("telemetry-actor").textContent = "待落子";
   $("m-best").textContent = "—";
   $("m-score").textContent = "—";
   $("m-depth").textContent = "—";
   $("m-nodes").textContent = "—";
   $("m-tt").textContent = "—";
   $("m-time").textContent = "—";
+  $("pv-label").textContent = "主变路径 (PV)：";
   $("pv-line").textContent = "—";
-  $("eval-bar-fill").style.height = "50%";
-  $("eval-bar-label").textContent = "0";
+  setEvalBarWinRate(50, "0");
   $("top-moves-list").innerHTML =
-    `<div class="empty-hint">点击「提示 Top-3」或让 AI 落子查看候选分析</div>`;
+    `<div class="empty-hint">点击「提示 Top-3」或让 MoonBit 落子查看候选分析</div>`;
 }
 
 function showGameOverBanner(state) {
@@ -150,22 +315,317 @@ function showGameOverBanner(state) {
     return;
   }
   const g = state.game;
-  const firstLabel = g === "chess" ? "白方 (White)" : g === "xiangqi" ? "红方 (Red)" : "黑子 (先手)";
-  const secondLabel = g === "chess" ? "黑方 (Black)" : g === "xiangqi" ? "黑方 (Black)" : "白子 (后手)";
+  const labels = getSideLabels(g);
+  const firstMeta = getControllerMeta($("first-player").value);
+  const secondMeta = getControllerMeta($("second-player").value);
+
   let title = "平局和棋";
   let icon = "⚖";
   if (state.outcome === "WinFirst") {
-    title = `${firstLabel} 获胜！`;
+    title = `${labels.first} 获胜！`;
     icon = g === "xiangqi" ? "帥" : g === "chess" ? "♔" : "●";
   } else if (state.outcome === "WinSecond") {
-    title = `${secondLabel} 获胜！`;
+    title = `${labels.second} 获胜！`;
     icon = g === "xiangqi" ? "將" : g === "chess" ? "♚" : "○";
   }
   $("gameover-icon").textContent = icon;
   $("gameover-title").textContent = title;
-  $("gameover-sub").textContent = `总计对弈 ${state.ply} 步`;
+  $("gameover-sub").textContent = `${firstMeta.short} vs ${secondMeta.short} · 共 ${state.ply} 步`;
   $("gameover-banner").hidden = false;
   soundEngine.playGameOver(state.outcome);
+}
+
+// ==========================================
+// Python Studio Backend Integration
+// ==========================================
+
+function rebuildPlayerSelects(preserveSelection = true) {
+  const prevFirst = preserveSelection ? $("first-player").value : "human";
+  const prevSecond = preserveSelection ? $("second-player").value : "moon:alphabeta";
+
+  const buildOptions = (sel) => {
+    sel.innerHTML = "";
+
+    const grpHuman = document.createElement("optgroup");
+    grpHuman.label = "人类操作";
+    const optHuman = document.createElement("option");
+    optHuman.value = "human";
+    optHuman.textContent = "👤 人类玩家（鼠标点击落子）";
+    grpHuman.appendChild(optHuman);
+    sel.appendChild(grpHuman);
+
+    if (importedBots.length > 0) {
+      const grpPy = document.createElement("optgroup");
+      grpPy.label = "已导入的 Python 脚本";
+      for (const b of importedBots) {
+        const opt = document.createElement("option");
+        opt.value = b.id;
+        opt.textContent = `🐍 ${b.label || b.filename} (${b.protocol === "function" ? "choose_move" : "UCI"})`;
+        grpPy.appendChild(opt);
+      }
+      sel.appendChild(grpPy);
+    }
+
+    const grpMoon = document.createElement("optgroup");
+    grpMoon.label = "MoonBit 内置引擎（浏览器本地 Wasm/JS）";
+    for (const eng of MOONBIT_ENGINES) {
+      const opt = document.createElement("option");
+      opt.value = eng.id;
+      opt.textContent = eng.label;
+      grpMoon.appendChild(opt);
+    }
+    sel.appendChild(grpMoon);
+  };
+
+  buildOptions($("first-player"));
+  buildOptions($("second-player"));
+
+  const hasOpt = (sel, val) => Array.from(sel.options).some((o) => o.value === val);
+  $("first-player").value = hasOpt($("first-player"), prevFirst) ? prevFirst : "human";
+  $("second-player").value = hasOpt($("second-player"), prevSecond) ? prevSecond : "moon:alphabeta";
+  renderMatchupBanner();
+}
+
+function renderBuiltinButtons() {
+  const bar = $("builtin-bots-bar");
+  bar.innerHTML = "";
+  if (!studioOnline) {
+    bar.innerHTML = `<span class="empty-hint">请用 <code>python tools/web_studio.py</code> 启动本页面以启用 Python 脚本实时对弈</span>`;
+    return;
+  }
+  for (const b of builtinBots) {
+    const already = importedBots.some((x) => x.id === b.id);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "builtin-import-btn";
+    btn.title = b.description;
+    btn.textContent = already ? `✓ ${b.label}` : `+ ${b.label}`;
+    btn.onclick = () => importBuiltinBot(b.id);
+    bar.appendChild(btn);
+  }
+}
+
+function renderImportedBots() {
+  const list = $("imported-bots-list");
+  list.innerHTML = "";
+  if (importedBots.length === 0) {
+    list.innerHTML = `<div class="empty-hint">尚未导入脚本 —— 点击上方「一键导入」或直接拖入 <code>.py</code> 文件</div>`;
+    return;
+  }
+
+  for (const bot of importedBots) {
+    const card = document.createElement("div");
+    card.className = "imported-bot-item";
+
+    const top = document.createElement("div");
+    top.className = "imported-bot-top";
+    const nameEl = document.createElement("span");
+    nameEl.className = "imported-bot-name";
+    nameEl.innerHTML = `🐍 ${escapeHtml(bot.label || bot.filename)} <span class="proto-pill">${bot.protocol === "function" ? "choose_move" : "UCI/UCCI"}</span>`;
+    const metaEl = document.createElement("span");
+    metaEl.className = "mini-label";
+    metaEl.textContent = `${bot.filename} · ${bot.lines} 行`;
+    top.appendChild(nameEl);
+    top.appendChild(metaEl);
+
+    const actions = document.createElement("div");
+    actions.className = "imported-bot-actions";
+
+    const btnVsHuman = document.createElement("button");
+    btnVsHuman.type = "button";
+    btnVsHuman.className = "mini-action primary";
+    btnVsHuman.textContent = "👤 人机对战";
+    btnVsHuman.onclick = () => {
+      stopAutoPlay();
+      $("first-player").value = "human";
+      $("second-player").value = bot.id;
+      renderMatchupBanner();
+      showToast(`已切换：你（先手）vs 🐍 ${bot.label || bot.filename}，请落子！`);
+      maybeTriggerNextTurn();
+    };
+
+    const btnVsMoon = document.createElement("button");
+    btnVsMoon.type = "button";
+    btnVsMoon.className = "mini-action primary";
+    btnVsMoon.textContent = "🌙 对阵 MoonBit";
+    btnVsMoon.onclick = () => {
+      stopAutoPlay();
+      $("first-player").value = "moon:alphabeta";
+      $("second-player").value = bot.id;
+      renderMatchupBanner();
+      showToast(`已就绪：MoonBit Alpha-Beta vs 🐍 ${bot.label || bot.filename}，点击「▶ 开始自动对弈」或「⏭ 走一步」观看！`);
+    };
+
+    const btnCode = document.createElement("button");
+    btnCode.type = "button";
+    btnCode.className = "mini-action";
+    btnCode.textContent = "查看源码";
+    btnCode.onclick = () => openCodeModal(bot.id);
+
+    const btnDel = document.createElement("button");
+    btnDel.type = "button";
+    btnDel.className = "mini-action danger";
+    btnDel.textContent = "移除";
+    btnDel.onclick = () => removeImportedBot(bot.id);
+
+    actions.appendChild(btnVsHuman);
+    actions.appendChild(btnVsMoon);
+    actions.appendChild(btnCode);
+    actions.appendChild(btnDel);
+
+    card.appendChild(top);
+    card.appendChild(actions);
+    list.appendChild(card);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function probeStudioBackend() {
+  const statusEl = $("studio-status");
+  try {
+    const resp = await fetch("/api/health", { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (!data.ok) throw new Error("not ok");
+    studioOnline = true;
+    builtinBots = data.builtin_bots || [];
+    importedBots = data.imported_bots || [];
+    statusEl.textContent = `● Python ${data.python_version} 实时沙盒已连接`;
+    statusEl.className = "studio-status connected";
+  } catch (_) {
+    studioOnline = false;
+    builtinBots = [];
+    importedBots = [];
+    statusEl.textContent = "○ 静态模式（运行 web_studio.py 开启脚本）";
+    statusEl.className = "studio-status offline";
+  }
+  renderBuiltinButtons();
+  renderImportedBots();
+  rebuildPlayerSelects(true);
+}
+
+async function importBuiltinBot(builtinId) {
+  if (!studioOnline) {
+    showToast("请先通过 python tools/web_studio.py 启动本地服务");
+    return;
+  }
+  try {
+    const resp = await fetch("/api/bots/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ builtin_id: builtinId }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || "导入失败");
+    importedBots = data.imported_bots || importedBots;
+    onBotImportedSuccess(data.bot);
+  } catch (err) {
+    showToast(`导入失败：${err.message}`);
+  }
+}
+
+async function importPythonFile(file) {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".py")) {
+    showToast("请拖入 .py 后缀的 Python 脚本文件");
+    return;
+  }
+  if (!studioOnline) {
+    showToast("当前为纯静态模式，请运行 python tools/web_studio.py 以实时执行 Python 脚本");
+    return;
+  }
+  try {
+    const code = await file.text();
+    const resp = await fetch("/api/bots/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, code }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error(data.error || "导入失败");
+    importedBots = data.imported_bots || importedBots;
+    onBotImportedSuccess(data.bot);
+  } catch (err) {
+    showToast(`导入失败：${err.message}`);
+  }
+}
+
+function onBotImportedSuccess(bot) {
+  renderBuiltinButtons();
+  renderImportedBots();
+  rebuildPlayerSelects(true);
+  // Auto-equip newly imported Python script as Opponent (Second side) so user can play immediately!
+  $("second-player").value = bot.id;
+  renderMatchupBanner();
+  soundEngine.playSelect();
+  appendBotLog(
+    [
+      `[导入成功] ${bot.label || bot.filename} [${bot.filename}] (${bot.lines} 行 · 协议: ${bot.protocol === "function" ? "def choose_move(state)" : "UCI/UCCI"})`,
+      `已自动设为后手对手：现在你可以直接在棋盘落子进行人机对弈，或把先手设为 MoonBit / 另一份模型脚本点击「开始自动对弈」！`,
+    ],
+    `--- 🐍 Python 脚本就绪 ---`
+  );
+  showToast(`已导入 🐍 ${bot.label || bot.filename} 并设为后手对手！`);
+  maybeTriggerNextTurn();
+}
+
+async function removeImportedBot(botId) {
+  stopAutoPlay();
+  try {
+    const resp = await fetch("/api/bots/remove", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bot_id: botId }),
+    });
+    const data = await resp.json();
+    if (data.ok) {
+      importedBots = data.imported_bots || [];
+      if ($("first-player").value === botId) $("first-player").value = "human";
+      if ($("second-player").value === botId) $("second-player").value = "moon:alphabeta";
+      renderBuiltinButtons();
+      renderImportedBots();
+      rebuildPlayerSelects(true);
+      showToast("已移除该 Python 脚本");
+    }
+  } catch (err) {
+    showToast(`移除失败：${err.message}`);
+  }
+}
+
+async function openCodeModal(botId) {
+  if (!studioOnline) return;
+  try {
+    const resp = await fetch(`/api/bots/source?id=${encodeURIComponent(botId)}`);
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error || "读取失败");
+    $("code-modal-title").textContent = `🐍 ${data.label || data.filename}`;
+    $("code-modal-meta").textContent = `${data.filename} · ${data.lines} 行 · 协议：${data.protocol === "function" ? "def choose_move(state)" : "UCI/UCCI"}`;
+    $("code-modal-body").textContent = data.code;
+    $("code-modal").hidden = false;
+  } catch (err) {
+    showToast(`无法查看源码：${err.message}`);
+  }
+}
+
+async function downloadTemplatePy() {
+  const code = FALLBACK_TEMPLATE_PY;
+  const blob = new Blob([code], { type: "text/x-python;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "my_model_bot.py";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast("已下载 my_model_bot.py 模板，交给你想评测的模型编写后拖回页面即可对战！");
 }
 
 // ==========================================
@@ -176,7 +636,6 @@ function spawnCaptureParticles(rect, isXiangqi) {
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
 
-  // Shockwave ring
   const ring = document.createElement("div");
   ring.className = "capture-ring";
   ring.style.left = `${cx}px`;
@@ -186,7 +645,6 @@ function spawnCaptureParticles(rect, isXiangqi) {
   document.body.appendChild(ring);
   setTimeout(() => ring.remove(), 440);
 
-  // Radial gold/crimson sparks
   const colors = isXiangqi
     ? ["#ef4444", "#f59e0b", "#fde68a", "#dc2626"]
     : ["#f59e0b", "#fbbf24", "#fef3c7", "#fb7185"];
@@ -205,7 +663,6 @@ function spawnCaptureParticles(rect, isXiangqi) {
     setTimeout(() => spark.remove(), 500);
   }
 
-  // Subtle board impact recoil
   const frame = $("board-frame");
   frame.classList.remove("board-shake");
   void frame.offsetWidth;
@@ -282,7 +739,6 @@ function animateCapturedGhost(rect, pieceHtml) {
   anim.onfinish = () => ghost.remove();
 }
 
-// Performs full animated visual transition from `prevState` to `nextState` for move `notation`
 async function transitionWithAnimation(prevState, nextState, notation) {
   const game = nextState.game;
 
@@ -293,24 +749,22 @@ async function transitionWithAnimation(prevState, nextState, notation) {
     renderBoard(notation);
     const toCell = findCellElement(notation);
     if (toCell) {
-      const rect = toCell.getBoundingClientRect();
-      spawnGomokuRipple(rect);
+      spawnGomokuRipple(toCell.getBoundingClientRect());
     }
     soundEngine.playMove("gomoku");
     if (nextState.outcome !== "Ongoing") {
+      stopAutoPlay();
       setTimeout(() => showGameOverBanner(nextState), 280);
     }
     return;
   }
 
-  // Chess & Xiangqi coordinate move (e.g. "e2e4", "e7e8q", "h2e2")
   const fromSq = notation && notation.length >= 4 ? notation.slice(0, 2) : null;
   const toSq = notation && notation.length >= 4 ? notation.slice(2, 4) : null;
   const isPromo = game === "chess" && notation && notation.length === 5;
   const movedPiece = fromSq ? getPieceAtSquare(prevState, fromSq) : "";
   const targetPieceBefore = toSq ? getPieceAtSquare(prevState, toSq) : "";
 
-  // Detect en passant capture (Chess pawn moves diagonally to empty square)
   let epCapturedSq = null;
   let epCapturedPiece = "";
   if (
@@ -326,7 +780,6 @@ async function transitionWithAnimation(prevState, nextState, notation) {
     epCapturedPiece = getPieceAtSquare(prevState, epCapturedSq);
   }
 
-  // Detect Chess castling for simultaneous King + Rook glide!
   let castleRook = null;
   if (game === "chess" && movedPiece && movedPiece.toLowerCase() === "k") {
     const map = {
@@ -345,7 +798,6 @@ async function transitionWithAnimation(prevState, nextState, notation) {
   const epRect = epCapturedSq ? findCellElement(epCapturedSq)?.getBoundingClientRect() : null;
   const rookFromRect = castleRook ? findCellElement(castleRook[0])?.getBoundingClientRect() : null;
   const rookToRect = castleRook ? findCellElement(castleRook[1])?.getBoundingClientRect() : null;
-
   const isCapture = Boolean(targetPieceBefore || epCapturedPiece);
 
   lastMoveSquares = { from: fromSq, to: toSq };
@@ -360,12 +812,11 @@ async function transitionWithAnimation(prevState, nextState, notation) {
     const pieceHtml =
       game === "chess" ? renderChessPieceSvg(movedPiece) : renderXiangqiPieceSvg(movedPiece);
 
-    const flights = [animatePieceGlide(fromRect, toRect, pieceHtml, 235)];
+    const flights = [animatePieceGlide(fromRect, toRect, pieceHtml, 245)];
     if (castleRook && rookFromRect && rookToRect) {
-      flights.push(animatePieceGlide(rookFromRect, rookToRect, renderChessPieceSvg(castleRook[2]), 255));
+      flights.push(animatePieceGlide(rookFromRect, rookToRect, renderChessPieceSvg(castleRook[2]), 265));
     }
 
-    // Trigger captured piece fade slightly before impact
     if (targetPieceBefore) {
       const capHtml =
         game === "chess"
@@ -391,7 +842,6 @@ async function transitionWithAnimation(prevState, nextState, notation) {
     renderBoard(toSq, new Set());
   }
 
-  // Trigger layered SFX right on landing
   if (castleRook) {
     soundEngine.playCastle();
   } else if (isPromo) {
@@ -406,6 +856,7 @@ async function transitionWithAnimation(prevState, nextState, notation) {
     setTimeout(() => soundEngine.playCheck(game), 90);
   }
   if (nextState.outcome !== "Ongoing") {
+    stopAutoPlay();
     setTimeout(() => showGameOverBanner(nextState), 300);
   }
 }
@@ -422,7 +873,11 @@ function renderPresets() {
     const btn = document.createElement("button");
     btn.className = "preset-chip";
     btn.textContent = item.label;
-    btn.onclick = () => startGame(currentGameKind, item.fen);
+    btn.onclick = () => {
+      startGame(currentGameKind, item.fen);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      showToast(`已载入局面：${item.label}`);
+    };
     bar.appendChild(btn);
   }
   $("fen-bar").style.display = currentGameKind === "gomoku" ? "none" : "flex";
@@ -431,15 +886,14 @@ function renderPresets() {
 
 function renderStatus() {
   if (!currentState) return;
-  const g = currentState.game;
-  const firstLabel = g === "chess" ? "白方 (White)" : g === "xiangqi" ? "红方 (Red)" : "黑子 (先手)";
-  const secondLabel = g === "chess" ? "黑方 (Black)" : g === "xiangqi" ? "黑方 (Black)" : "白子 (后手)";
-  const turnLabel = currentState.turn === "First" ? firstLabel : secondLabel;
-  $("status-turn").textContent = `当前行棋：${turnLabel}${currentState.in_check ? " · 将军!" : ""}`;
+  const labels = getSideLabels(currentState.game);
+  const turnLabel = currentState.turn === "First" ? labels.first : labels.second;
+  const activeCtrl = getControllerMeta(getController(currentState.turn));
+  $("status-turn").textContent = `当前行棋：${turnLabel} · ${activeCtrl.short}${currentState.in_check ? " · 将军!" : ""}`;
 
   let outText = "进行中";
-  if (currentState.outcome === "WinFirst") outText = `终局：${firstLabel} 胜`;
-  else if (currentState.outcome === "WinSecond") outText = `终局：${secondLabel} 胜`;
+  if (currentState.outcome === "WinFirst") outText = `终局：${labels.first} 胜`;
+  else if (currentState.outcome === "WinSecond") outText = `终局：${labels.second} 胜`;
   else if (currentState.outcome === "Draw") outText = "终局：和棋";
   $("status-outcome").textContent = outText;
   $("status-ply").textContent = `第 ${currentState.ply} 步`;
@@ -447,12 +901,18 @@ function renderStatus() {
   $("btn-redo").disabled = !currentState.can_redo;
   $("fen-input").value = currentState.fen || "";
 
+  renderMatchupBanner();
+
   const hist = $("history-list");
   hist.innerHTML = "";
+  $("history-count").textContent = `${currentState.history.length} 步`;
   currentState.history.forEach((mv, idx) => {
+    const meta = moveActors[idx];
+    const badge = meta ? (meta.kind === "python" ? "🐍" : meta.kind === "moon" ? "🌙" : "👤") : "";
     const span = document.createElement("span");
-    span.className = "hist-item";
-    span.textContent = `${idx + 1}. ${mv}`;
+    span.className = `hist-item${meta?.kind === "python" ? " py-move" : ""}`;
+    span.title = meta ? `${meta.name}${meta.timeMs != null ? ` (${meta.timeMs} ms)` : ""}` : "";
+    span.textContent = `${idx + 1}. ${badge ? badge + " " : ""}${mv}`;
     hist.appendChild(span);
   });
   hist.scrollTop = hist.scrollHeight;
@@ -570,7 +1030,6 @@ function renderXiangqiBoard(container, justLandedSq, hiddenSquares) {
   svg.setAttribute("class", "xiangqi-svg");
   svg.setAttribute("viewBox", "0 0 900 1000");
 
-  // Outer decorative double border
   const frame = document.createElementNS(svgNS, "rect");
   frame.setAttribute("x", "38"); frame.setAttribute("y", "38");
   frame.setAttribute("width", "824"); frame.setAttribute("height", "924");
@@ -597,13 +1056,11 @@ function renderXiangqiBoard(container, justLandedSq, hiddenSquares) {
       addLine(x, 550, x, 950);
     }
   }
-  // Nine-palace diagonals
   addLine(350, 50, 550, 250, 2.2);
   addLine(550, 50, 350, 250, 2.2);
   addLine(350, 750, 550, 950, 2.2);
   addLine(550, 750, 350, 950, 2.2);
 
-  // Authentic cannon & soldier star cross-marks
   const starPoints = [
     [1, 2], [7, 2], [1, 7], [7, 7],
     [0, 3], [2, 3], [4, 3], [6, 3], [8, 3],
@@ -747,7 +1204,7 @@ function renderGomokuBoard(container, justLandedSq) {
 }
 
 // ==========================================
-// Interaction & AI Execution
+// Turn Execution: Human, MoonBit, & Python
 // ==========================================
 
 function isOwnPiece(code) {
@@ -757,7 +1214,9 @@ function isOwnPiece(code) {
 }
 
 function onChessOrXiangqiClick(sq, code, isChess) {
-  if (isAnimating || !currentState || currentState.outcome !== "Ongoing") return;
+  if (isAnimating || isThinking || !currentState || currentState.outcome !== "Ongoing") return;
+  if (!isHumanTurn() && isAutoPlaying) return;
+
   if (selectedSquare) {
     if (selectedSquare === sq) {
       selectedSquare = null;
@@ -785,12 +1244,14 @@ function onChessOrXiangqiClick(sq, code, isChess) {
 }
 
 function onGomokuClick(sq, code) {
-  if (isAnimating || !currentState || currentState.outcome !== "Ongoing" || code) return;
+  if (isAnimating || isThinking || !currentState || currentState.outcome !== "Ongoing" || code) return;
+  if (!isHumanTurn() && isAutoPlaying) return;
   applyHumanMove(sq);
 }
 
 async function applyHumanMove(notation) {
   const prevState = currentState;
+  const myGen = gameGeneration;
   selectedSquare = null;
   hintMoves = [];
   const res = JSON.parse(engineMod.play_move(notation));
@@ -798,80 +1259,276 @@ async function applyHumanMove(notation) {
     showToast(res.error);
     return;
   }
+  moveActors = moveActors.slice(0, prevState.history.length);
+  moveActors.push({ kind: "human", name: "人类玩家", timeMs: null });
   await transitionWithAnimation(prevState, res, notation);
-  maybeTriggerAutoAi();
+  if (gameGeneration !== myGen) return;
+  refreshLiveWinRate();
+  maybeTriggerNextTurn();
 }
 
-function maybeTriggerAutoAi() {
-  const mode = $("play-mode").value;
+function maybeTriggerNextTurn() {
   if (!currentState || currentState.outcome !== "Ongoing") {
-    stopWatch();
+    stopAutoPlay();
     return;
   }
-  if (
-    (mode === "human-first" && currentState.turn === "Second") ||
-    (mode === "human-second" && currentState.turn === "First")
-  ) {
-    setTimeout(() => runAi(true), 70);
+  const ctrl = getController(currentState.turn);
+  if (ctrl === "human") return;
+
+  // In Human vs AI mode (one side is human), automatically respond after a short natural beat!
+  if (!bothSidesAi()) {
+    const myGen = gameGeneration;
+    setTimeout(() => {
+      if (gameGeneration !== myGen || isThinking || isAnimating) return;
+      if (!currentState || currentState.outcome !== "Ongoing") return;
+      if (getController(currentState.turn) !== "human") {
+        stepCurrentPlayer();
+      }
+    }, 180);
+    return;
+  }
+
+  // In AI vs AI mode, continue step-by-step only if user started auto-play
+  if (isAutoPlaying) {
+    scheduleNextAutoStep();
   }
 }
 
-async function runAi(applyMove) {
-  if (isAnimating || !engineMod || !currentState || currentState.outcome !== "Ongoing") return;
-  const eng = $("engine-select").value;
+function scheduleNextAutoStep() {
+  if (autoTimer) clearTimeout(autoTimer);
+  const myGen = gameGeneration;
+  autoTimer = setTimeout(async () => {
+    autoTimer = null;
+    if (!isAutoPlaying || gameGeneration !== myGen) return;
+    if (!currentState || currentState.outcome !== "Ongoing") {
+      stopAutoPlay();
+      return;
+    }
+    if (isThinking || isAnimating) {
+      scheduleNextAutoStep();
+      return;
+    }
+    const ok = await stepCurrentPlayer();
+    if (ok && isAutoPlaying && gameGeneration === myGen && currentState?.outcome === "Ongoing") {
+      scheduleNextAutoStep();
+    } else if (!ok) {
+      stopAutoPlay();
+    }
+  }, getStepDelayMs());
+}
+
+async function stepCurrentPlayer() {
+  if (isAnimating || isThinking || !engineMod || !currentState || currentState.outcome !== "Ongoing") {
+    return false;
+  }
+  const ctrlId = getController(currentState.turn);
+  const meta = getControllerMeta(ctrlId);
+
+  if (meta.kind === "python") {
+    return await runPythonMove(meta.bot);
+  }
+  // If current turn is Human and user explicitly clicked "走一步 (Step)", use MoonBit Alpha-Beta to step!
+  const engineName = meta.kind === "moon" ? meta.engine : "alphabeta";
+  const engineLabel = meta.kind === "moon" ? meta.short : "🌙 MoonBit Alpha-Beta";
+  return await runMoonBitMove(engineName, engineLabel, true);
+}
+
+async function runMoonBitMove(engineName, engineLabel, applyMove) {
+  if (isAnimating || isThinking || !engineMod || !currentState || currentState.outcome !== "Ongoing") {
+    return false;
+  }
   const param = parseInt($("engine-param").value, 10) || 3;
   const prevState = currentState;
+  const myGen = gameGeneration;
 
+  isThinking = true;
+  $("thinking-text").textContent = `${engineLabel} 思考中...`;
   $("thinking-badge").hidden = false;
-  await new Promise((r) => setTimeout(r, 16));
+  await new Promise((r) => setTimeout(r, 18));
 
-  const t0 = performance.now();
-  const data = JSON.parse(engineMod.compute_ai(eng, param, 3, applyMove));
-  const elapsed = Math.round(performance.now() - t0);
-  $("thinking-badge").hidden = true;
+  let data;
+  let elapsed;
+  try {
+    const t0 = performance.now();
+    data = JSON.parse(engineMod.compute_ai(engineName, param, 3, applyMove));
+    elapsed = Math.round(performance.now() - t0);
+  } finally {
+    isThinking = false;
+    $("thinking-badge").hidden = true;
+  }
 
+  if (gameGeneration !== myGen) return false;
+
+  $("telemetry-actor").textContent = engineLabel;
   $("m-best").textContent = data.best_notation || "—";
   $("m-score").textContent = formatScore(data.score, data.mate_in);
-  $("m-depth").textContent = String(data.stats.completed_depth);
+  $("m-depth").textContent = `深度 ${data.stats.completed_depth}`;
   $("m-nodes").textContent = `${data.stats.nodes} / ${data.stats.qnodes}`;
   $("m-tt").textContent = `${data.stats.tt_hits} / ${data.stats.tt_cutoffs}`;
   $("m-time").textContent = `${elapsed} ms`;
+  $("pv-label").textContent = "主变路径 (PV)：";
   $("pv-line").textContent = (data.pv || []).join(" ") || "—";
   updateEvalBar(data.score, data.mate_in, prevState.turn);
 
+  renderTopMovesList(data.top_moves || [], applyMove);
+
+  if (applyMove) {
+    selectedSquare = null;
+    hintMoves = [];
+    moveActors = moveActors.slice(0, prevState.history.length);
+    moveActors.push({ kind: "moon", name: engineLabel, timeMs: elapsed });
+    appendBotLog(
+      [
+        `[第 ${prevState.ply + 1} 步] ${engineLabel} -> ${data.best_notation} | 评估 ${formatScore(data.score, data.mate_in)} | 深度 ${data.stats.completed_depth} | ${elapsed} ms`,
+      ]
+    );
+    await transitionWithAnimation(prevState, data.state, data.best_notation);
+    if (gameGeneration === myGen && !bothSidesAi()) {
+      maybeTriggerNextTurn();
+    }
+    return true;
+  } else {
+    hintMoves = data.top_moves || [];
+    soundEngine.playSelect();
+    renderBoard();
+    return true;
+  }
+}
+
+async function runPythonMove(bot) {
+  if (!studioOnline) {
+    showToast("本地 Python 沙盒未连接，请使用 python tools/web_studio.py 启动");
+    return false;
+  }
+  const prevState = currentState;
+  const myGen = gameGeneration;
+  const depth = Math.max(1, Math.min(parseInt($("engine-param").value, 10) || 2, 6));
+
+  const botTitle = bot.label || bot.filename;
+  isThinking = true;
+  $("thinking-text").textContent = `🐍 ${botTitle} 计算中...`;
+  $("thinking-badge").hidden = false;
+
+  let data;
+  try {
+    const resp = await fetch("/api/bots/move", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bot_id: bot.id,
+        game: prevState.game,
+        start_fen: currentStartFen,
+        fen: prevState.fen || "",
+        moves: prevState.history || [],
+        legal_moves: prevState.legal_moves || [],
+        cells: prevState.cells || [],
+        rows: prevState.rows,
+        cols: prevState.cols,
+        turn: prevState.turn,
+        ply: prevState.ply,
+        depth,
+      }),
+    });
+    data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    isThinking = false;
+    $("thinking-badge").hidden = true;
+    appendBotLog([`[错误] 🐍 ${botTitle}: ${err.message}`]);
+    showToast(`Python 脚本出错：${err.message}`);
+    return false;
+  }
+
+  isThinking = false;
+  $("thinking-badge").hidden = true;
+  if (gameGeneration !== myGen) return false;
+
+  const move = (data.move || "").trim();
+  const logLines = [...(data.io_log || [])];
+  if (!move) {
+    logLines.push(`✗ 脚本未返回有效走法`);
+    appendBotLog(logLines, `--- 第 ${prevState.ply + 1} 步 · 🐍 ${botTitle} ---`);
+    showToast(`Python 脚本 ${botTitle} 未返回走法`);
+    return false;
+  }
+
+  // Strictly validate & apply Python bot's move via compiled MoonBit engine!
+  const applied = JSON.parse(engineMod.play_move(move));
+  if (applied.error) {
+    logLines.push(`✗ MoonBit 规则裁判拒收非法走法 "${move}": ${applied.error}`);
+    appendBotLog(logLines, `--- 第 ${prevState.ply + 1} 步 · 🐍 ${botTitle} ---`);
+    showToast(`🐍 ${botTitle} 输出了非法走法 "${move}"，已被 MoonBit 裁判拦截！`);
+    return false;
+  }
+
+  logLines.push(`✓ MoonBit 规则裁判核验合法，落子 ${move}（耗时 ${data.time_ms} ms）`);
+  appendBotLog(logLines, `--- 第 ${prevState.ply + 1} 步 · 🐍 ${botTitle} ---`);
+
+  $("telemetry-actor").textContent = `🐍 ${botTitle}`;
+  $("m-best").textContent = move;
+  $("m-score").textContent = data.score != null ? formatScore(data.score, null) : "脚本自评";
+  $("m-depth").textContent = data.protocol === "function" ? "choose_move" : data.protocol.toUpperCase();
+  $("m-nodes").textContent = "外部 Python";
+  $("m-tt").textContent = "MoonBit 核验 ✓";
+  $("m-time").textContent = `${data.time_ms} ms`;
+  $("pv-label").textContent = "脚本思考说明：";
+  $("pv-line").textContent = data.thought || `${botTitle} 返回走法 ${move}`;
+  if (data.score != null) {
+    updateEvalBar(data.score, null, prevState.turn);
+  }
+
+  selectedSquare = null;
+  hintMoves = [];
+  moveActors = moveActors.slice(0, prevState.history.length);
+  moveActors.push({ kind: "python", name: botTitle, timeMs: data.time_ms });
+
+  await transitionWithAnimation(prevState, applied, move);
+  if (gameGeneration !== myGen) return false;
+  if (data.score == null || applied.outcome !== "Ongoing") {
+    refreshLiveWinRate();
+  }
+  if (!bothSidesAi()) {
+    maybeTriggerNextTurn();
+  }
+  return true;
+}
+
+function renderTopMovesList(topMoves, isApplied) {
   const list = $("top-moves-list");
   list.innerHTML = "";
-  for (let i = 0; i < (data.top_moves || []).length; i++) {
-    const m = data.top_moves[i];
+  if (!topMoves.length) {
+    list.innerHTML = `<div class="empty-hint">暂无 Top-K 候选数据</div>`;
+    return;
+  }
+  for (let i = 0; i < topMoves.length; i++) {
+    const m = topMoves[i];
     const row = document.createElement("div");
     row.className = "top-move-row";
-    row.innerHTML = `<span><strong>#${i + 1} ${m.notation}</strong></span><span>${m.score} cp${m.visits > 0 ? ` · ${m.visits} visits (${m.win_rate_pct}%)` : ""}</span>`;
+    row.innerHTML = `<span><strong>#${i + 1} ${escapeHtml(m.notation)}</strong></span><span>${m.score} cp${m.visits > 0 ? ` · ${m.visits} visits (${m.win_rate_pct}%)` : ""}</span>`;
     row.onclick = () => {
-      if (!applyMove && currentState.outcome === "Ongoing") {
+      if (!isApplied && currentState.outcome === "Ongoing" && !isThinking && !isAnimating) {
         applyHumanMove(m.notation);
       }
     };
     list.appendChild(row);
   }
-
-  if (applyMove) {
-    selectedSquare = null;
-    hintMoves = [];
-    await transitionWithAnimation(prevState, data.state, data.best_notation);
-  } else {
-    hintMoves = data.top_moves || [];
-    soundEngine.playSelect();
-    renderBoard();
-  }
 }
 
 function startGame(kind, fen = "") {
-  stopWatch();
+  stopAutoPlay();
+  gameGeneration += 1;
   isAnimating = false;
+  isThinking = false;
+  $("thinking-badge").hidden = true;
+
   currentGameKind = kind;
+  currentStartFen = fen || "";
   selectedSquare = null;
   lastMoveSquares = { from: null, to: null };
   hintMoves = [];
+  moveActors = [];
   $("gameover-banner").hidden = true;
   resetTelemetry();
 
@@ -888,27 +1545,79 @@ function startGame(kind, fen = "") {
   currentState = res;
   renderStatus();
   renderBoard();
-  maybeTriggerAutoAi();
+  refreshLiveWinRate();
+  maybeTriggerNextTurn();
 }
 
-function runArenaInBrowser() {
-  const out = $("arena-output");
-  out.innerHTML = `<div class="empty-hint">正在运行 4 算法循环赛（AlphaBeta vs MCTS vs Greedy vs Random）...</div>`;
-  setTimeout(() => {
-    const t0 = performance.now();
-    const report = JSON.parse(engineMod.run_arena_quick(currentGameKind, 2));
-    const elapsed = Math.round(performance.now() - t0);
-    let html = `<div class="empty-hint" style="margin-bottom:6px">赛种：<strong>${report.game}</strong> · 耗时 ${elapsed} ms</div>`;
-    html += `<table class="arena-table"><thead><tr><th>#</th><th>引擎</th><th>W-D-L</th><th>得分%</th><th>均节点</th></tr></thead><tbody>`;
-    report.standings.forEach((row, idx) => {
-      const pct = row.games > 0 ? Math.round((row.points_x2 * 100) / (row.games * 2)) : 0;
-      html += `<tr><td>${idx + 1}</td><td>${row.name}</td><td>${row.wins}-${row.draws}-${row.losses}</td><td>${pct}%</td><td>${row.avg_nodes}</td></tr>`;
-    });
-    html += `</tbody></table>`;
-    out.innerHTML = html;
-    soundEngine.playSelect();
-  }, 40);
+// ==========================================
+// Drag-and-Drop Setup (.py anywhere or in box)
+// ==========================================
+
+function setupDragAndDrop() {
+  const dropzone = $("py-dropzone");
+  const fileInput = $("py-file-input");
+  const overlay = $("global-drop-overlay");
+  let dragCounter = 0;
+
+  dropzone.onclick = () => fileInput.click();
+  dropzone.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  };
+  fileInput.onchange = () => {
+    if (fileInput.files?.[0]) {
+      importPythonFile(fileInput.files[0]);
+      fileInput.value = "";
+    }
+  };
+
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("drag-over");
+  });
+  dropzone.addEventListener("dragleave", () => {
+    dropzone.classList.remove("drag-over");
+  });
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropzone.classList.remove("drag-over");
+    overlay.hidden = true;
+    dragCounter = 0;
+    const f = e.dataTransfer?.files?.[0];
+    if (f) importPythonFile(f);
+  });
+
+  window.addEventListener("dragenter", (e) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      dragCounter += 1;
+      overlay.hidden = false;
+    }
+  });
+  window.addEventListener("dragover", (e) => {
+    if (e.dataTransfer?.types?.includes("Files")) {
+      e.preventDefault();
+    }
+  });
+  window.addEventListener("dragleave", () => {
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) overlay.hidden = true;
+  });
+  window.addEventListener("drop", (e) => {
+    if (e.dataTransfer?.files?.length) {
+      e.preventDefault();
+      dragCounter = 0;
+      overlay.hidden = true;
+      importPythonFile(e.dataTransfer.files[0]);
+    }
+  });
 }
+
+// ==========================================
+// Initialization
+// ==========================================
 
 async function init() {
   $("svg-defs-host").innerHTML = createSharedSvgDefs();
@@ -920,6 +1629,9 @@ async function init() {
     showToast(err.message);
     return;
   }
+
+  rebuildPlayerSelects(false);
+  setupDragAndDrop();
 
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.onclick = () => startGame(btn.dataset.game, "");
@@ -943,22 +1655,63 @@ async function init() {
     $("btn-bgm-toggle").classList.toggle("active", on);
   };
 
-  $("btn-ai-step").onclick = () => runAi(true);
-  $("btn-hint").onclick = () => runAi(false);
+  $("step-delay").oninput = () => {
+    const sec = (getStepDelayMs() / 1000).toFixed(2);
+    $("step-delay-label").textContent = `${sec} s / 步`;
+  };
+
+  $("btn-auto-toggle").onclick = () => {
+    if (!bothSidesAi()) return;
+    if (isAutoPlaying) {
+      stopAutoPlay();
+      showToast("已暂停自动对弈，可随时点击「⏭ 走一步」单步推进");
+    } else {
+      if (currentState && currentState.outcome !== "Ongoing") {
+        startGame(currentGameKind, currentStartFen);
+      }
+      isAutoPlaying = true;
+      updateAutoPlayButton();
+      stepCurrentPlayer().then((ok) => {
+        if (ok && isAutoPlaying && currentState?.outcome === "Ongoing") {
+          scheduleNextAutoStep();
+        } else if (!ok) {
+          stopAutoPlay();
+        }
+      });
+    }
+  };
+
+  $("btn-ai-step").onclick = () => {
+    stopAutoPlay();
+    stepCurrentPlayer();
+  };
+
+  $("btn-hint").onclick = () => {
+    stopAutoPlay();
+    runMoonBitMove("alphabeta", "🌙 MoonBit 提示分析", false);
+  };
+
   $("btn-undo").onclick = () => {
-    stopWatch();
+    stopAutoPlay();
+    gameGeneration += 1;
+    isThinking = false;
+    $("thinking-badge").hidden = true;
     hintMoves = [];
     selectedSquare = null;
     lastMoveSquares = { from: null, to: null };
     $("gameover-banner").hidden = true;
-    const steps = $("play-mode").value.startsWith("human-") ? 2 : 1;
+    const steps = !bothSidesAi() && anySideAi() ? 2 : 1;
     currentState = JSON.parse(engineMod.undo_move(steps));
+    moveActors = moveActors.slice(0, currentState.history.length);
     soundEngine.playUndo();
     renderStatus();
     renderBoard();
+    refreshLiveWinRate();
   };
+
   $("btn-redo").onclick = () => {
-    stopWatch();
+    stopAutoPlay();
+    gameGeneration += 1;
     hintMoves = [];
     selectedSquare = null;
     $("gameover-banner").hidden = true;
@@ -966,46 +1719,101 @@ async function init() {
     soundEngine.playUndo();
     renderStatus();
     renderBoard();
+    refreshLiveWinRate();
   };
+
   $("btn-reset").onclick = () => startGame(currentGameKind, "");
-  $("btn-rematch").onclick = () => startGame(currentGameKind, "");
+  $("btn-rematch").onclick = () => startGame(currentGameKind, currentStartFen);
   $("btn-close-banner").onclick = () => { $("gameover-banner").hidden = true; };
-  $("btn-load-fen").onclick = () => startGame(currentGameKind, $("fen-input").value);
+
+  $("btn-load-fen").onclick = () => {
+    startGame(currentGameKind, $("fen-input").value);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
   $("btn-copy-fen").onclick = async () => {
     if (currentState?.fen) {
       await navigator.clipboard.writeText(currentState.fen);
       showToast("已复制当前 FEN 到剪贴板");
     }
   };
-  $("engine-select").onchange = () => {
-    const v = $("engine-select").value;
-    if (v === "mcts") $("engine-param").value = "120";
-    else if (v === "alphabeta") $("engine-param").value = "3";
-    else if (v === "greedy") $("engine-param").value = "0";
+  $("btn-scroll-top").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  $("btn-clear-log").onclick = clearBotLog;
+  $("btn-download-template").onclick = downloadTemplatePy;
+  $("btn-close-code-modal").onclick = () => { $("code-modal").hidden = true; };
+  $("code-modal").onclick = (e) => {
+    if (e.target === $("code-modal")) $("code-modal").hidden = true;
   };
-  $("play-mode").onchange = () => {
-    stopWatch();
-    $("watch-controls").hidden = $("play-mode").value !== "watch";
-    maybeTriggerAutoAi();
+
+  const onPlayerChanged = () => {
+    stopAutoPlay();
+    renderStatus();
+    maybeTriggerNextTurn();
   };
-  $("btn-watch-toggle").onclick = () => {
-    if (watchTimer) {
-      stopWatch();
-    } else {
-      $("btn-watch-toggle").textContent = "暂停自动对弈";
-      watchTimer = setInterval(() => {
-        if (isAnimating) return;
-        if (!currentState || currentState.outcome !== "Ongoing") {
-          stopWatch();
-          return;
-        }
-        runAi(true);
-      }, 480);
+  $("first-player").onchange = onPlayerChanged;
+  $("second-player").onchange = onPlayerChanged;
+  $("btn-swap-sides").onclick = () => {
+    const a = $("first-player").value;
+    const b = $("second-player").value;
+    $("first-player").value = b;
+    $("second-player").value = a;
+    onPlayerChanged();
+    showToast("已交换先手与后手执棋方");
+  };
+
+  // Quick matchup shortcuts
+  $("qm-human-moon").onclick = () => {
+    stopAutoPlay();
+    $("first-player").value = "human";
+    $("second-player").value = "moon:alphabeta";
+    renderStatus();
+    showToast("已切换：你（先手）vs MoonBit Alpha-Beta");
+  };
+
+  $("qm-human-py").onclick = async () => {
+    stopAutoPlay();
+    if (importedBots.length === 0) {
+      if (studioOnline && builtinBots.length > 0) {
+        await importBuiltinBot(builtinBots[0].id);
+        $("first-player").value = "human";
+        renderStatus();
+        return;
+      }
+      showToast("请先点击上方一键导入或拖入一个 .py 脚本");
+      return;
     }
+    $("first-player").value = "human";
+    $("second-player").value = importedBots[0].id;
+    renderStatus();
+    showToast(`已切换：你（先手）vs 🐍 ${importedBots[0].label || importedBots[0].filename}`);
+    maybeTriggerNextTurn();
   };
-  $("btn-run-arena").onclick = runArenaInBrowser;
+
+  $("qm-moon-py").onclick = async () => {
+    stopAutoPlay();
+    if (importedBots.length === 0) {
+      if (studioOnline && builtinBots.length > 0) {
+        await importBuiltinBot(builtinBots[0].id);
+      } else {
+        showToast("请先导入一个 .py 脚本");
+        return;
+      }
+    }
+    $("first-player").value = "moon:alphabeta";
+    $("second-player").value = importedBots[0].id;
+    renderStatus();
+    showToast(`已切换：MoonBit Alpha-Beta vs 🐍 ${importedBots[0].label || importedBots[0].filename}，点击「▶ 开始自动对弈」即可一步步观看！`);
+  };
+
+  $("qm-free").onclick = () => {
+    stopAutoPlay();
+    $("first-player").value = "human";
+    $("second-player").value = "human";
+    renderStatus();
+    showToast("已切换为自由摆棋模式（双方均由手动操作）");
+  };
 
   startGame("chess", "");
+  await probeStudioBackend();
 }
 
 init();

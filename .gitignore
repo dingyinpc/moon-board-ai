@@ -6,3 +6,5 @@ target/
 _scratch/
 web/dist/
 web/engine.js
+__pycache__/
+*.pyc

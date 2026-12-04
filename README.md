@@ -25,7 +25,7 @@
 - **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、中残局平滑插值子力位置表（Tapered PST）、双象加分、MVV-LVA 与静态搜索，支持标准 **FEN** 导入导出与轻量 **UCI** 协议。
 - **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）与困毙判负**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、9×10 子力位置表评估与轻量 **UCCI** 协议。
 - **五子棋（`games/gomoku/`，纯自研）**：支持 `9×9 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估（连五/活四/冲四/活三/眠三/活二）与急所排序。
-- **浏览器零构建对战台（`bridge/web/` + `web/`）**：利用 MoonBit `foreign_library` 编译为单文件 ES Module，无需 Node/npm 打包即可在浏览器内切换三款棋人机对战、机机观战、加载 FEN 残局、查看实时评估条/PV 主变/Top-K 候选评分并现场跑四算法 Arena！
+- **浏览器可视化 Python 对弈工坊（`bridge/web/` + `web/` + `tools/web_studio.py`）**：利用 MoonBit `foreign_library` 编译为单文件 ES Module，零前端构建依赖即可在浏览器内切换三款棋；支持**一键导入内置 Python 示例脚本或直接拖入任意 `.py` 脚本**（自动识别 `def choose_move(state)` 与 UCI/UCCI 协议），实现**人机一步步对弈**与 **MoonBit vs Python 实时可视化步进观战**，同步展示评估条、PV 主变、Top-K 候选评分与每步真实脚本通信日志，页面下方附带残局实验室与自定义 FEN 加载。
 
 ---
 
@@ -51,8 +51,8 @@ moon-board-ai/
 ├── bridge/web/         # MoonBit foreign_library JS/ESM 桥接层
 ├── bridge/stdio/       # MoonBit stdin/stdout 协议与外部裁判桥接层
 ├── bin/                # 实时 UCI/UCCI 启动脚本与规则裁判进程
-├── tools/              # Python 外部 AI 对战裁判 (ai_duel.py) 与示例 Python Bot
-├── web/                # 零构建浏览器三合一可视化对战与残局测评台
+├── tools/              # Python 可视化对弈服务 (web_studio.py)、CLI 裁判 (ai_duel.py) 与示例 Python Bot
+├── web/                # 零构建浏览器三合一可视化对弈工坊（拖入 .py 脚本、实时步进与残局实验室）
 ├── cmd/cli/            # CLI 演示、FEN/XiangqiFEN 残局求解、UCI/UCCI 与 Arena 跑分
 ├── lib.mbt             # 顶层门面便捷 API
 ├── README.mbt.md       # 可执行文档测试 (moon test 自动验证)
@@ -122,26 +122,27 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 无需安装任何第三方 Python 包，直接用内置裁判让两个 Python 脚本（或 Python 脚本 vs MoonBit 引擎）互下多局并自动统计胜率与 Elo 差：
 
 ```powershell
-# 1) Python 贪心脚本 vs Python 随机脚本（国际象棋换先连打 4 局）
-python tools/ai_duel.py --game chess --bot-a "python tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python tools/bots/py_random_bot.py" --name-b PyRandom --games 4
+# 1) Gemini 4 Neon 旗舰引擎脚本 vs 基础贪心示例脚本（国际象棋换先连打 4 局）
+python tools/ai_duel.py --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --name-a Gemini-4-Neon --bot-b "python tools/bots/py_greedy_bot.py" --name-b PyGreedy --games 4
 
-# 2) 让你的 Python 脚本挑战 MoonBit Alpha-Beta 引擎
-python tools/ai_duel.py --game chess --bot-a "node bin/moon-uci.mjs" --name-a MoonBit-AB --bot-b "python tools/bots/py_greedy_bot.py" --name-b PyGreedy --games 2 --depth 2
+# 2) 让 Gemini 4 Neon 旗舰脚本直接挑战 MoonBit Alpha-Beta 引擎
+python tools/ai_duel.py --game chess --bot-a "node bin/moon-uci.mjs" --name-a MoonBit-AB --bot-b "python tools/bots/gemini_4_neon_bot.py" --name-b Gemini-4-Neon --games 2 --depth 3
 
 # 3) 中国象棋外部 AI 对战评测
 python tools/ai_duel.py --game xiangqi --bot-a "node bin/moon-ucci.mjs" --name-a MoonBit-UCCI --bot-b "python tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --depth 2
 ```
 
-### 5. 启动浏览器可视化对战台（零前端构建依赖）
+### 5. 启动浏览器可视化 Python 对弈工坊（零前端构建 / 零第三方 Python 依赖）
 
 ```powershell
 # 1. 编译 MoonBit JS 桥接模块到 web/engine.js
 .\web\build.ps1
 # (Linux/macOS: moon build bridge/web --target js --release && cp _build/js/release/build/bridge/web/web.js web/engine.js)
 
-# 2. 启动任意本地静态服务器
-python -m http.server 8080 -d web
-# 浏览器打开 http://localhost:8080 即可畅玩三款棋、摆 FEN 残局与一键跑 Arena！
+# 2. 启动可视化对弈工坊服务（支持拖入或一键导入 Python 脚本实时一步步对弈）
+python tools/web_studio.py --port 8080
+# 或在 Windows 直接运行: .\web\start-studio.ps1
+# 浏览器打开 http://127.0.0.1:8080 即可拖入 .py 脚本、人机对弈或逐步观看 MoonBit vs Python 实战！
 ```
 
 ---

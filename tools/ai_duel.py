@@ -6,14 +6,14 @@ Pits any two external AI scripts/engines (Python vs Python, Python vs MoonBit UC
 or any standard UCI/UCCI engine) against each other under strict MoonBit rule adjudication.
 
 Examples:
-  # 1. Python Greedy Bot vs Python Random Bot (International Chess, 4 games)
-  python tools/ai_duel.py --game chess --bot-a "python tools/bots/py_greedy_bot.py" --bot-b "python tools/bots/py_random_bot.py" --games 4
+  # 1. Gemini 4 Neon Flagship Bot vs Python Greedy Demo Bot (International Chess, 4 games)
+  python tools/ai_duel.py --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --bot-b "python tools/bots/py_greedy_bot.py" --games 4
 
-  # 2. MoonBit Alpha-Beta UCI Engine vs Python Greedy Bot (International Chess)
-  python tools/ai_duel.py --game chess --bot-a "node bin/moon-uci.mjs" --bot-b "python tools/bots/py_greedy_bot.py" --games 2 --depth 2
+  # 2. MoonBit Alpha-Beta UCI Engine vs Gemini 4 Neon Flagship Bot (International Chess)
+  python tools/ai_duel.py --game chess --bot-a "node bin/moon-uci.mjs" --bot-b "python tools/bots/gemini_4_neon_bot.py" --games 2 --depth 3
 
-  # 3. MoonBit UCCI Engine vs Python Greedy Bot (Chinese Chess / Xiangqi)
-  python tools/ai_duel.py --game xiangqi --bot-a "node bin/moon-ucci.mjs" --bot-b "python tools/bots/py_greedy_bot.py" --games 2 --depth 2
+  # 3. MoonBit UCCI Engine vs Gemini 4 Neon Flagship Bot (Chinese Chess / Xiangqi)
+  python tools/ai_duel.py --game xiangqi --bot-a "node bin/moon-ucci.mjs" --bot-b "python tools/bots/gemini_4_neon_bot.py" --games 2 --depth 3
 """
 
 from __future__ import annotations
@@ -425,7 +425,7 @@ def print_summary(stats: DuelStats) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="moon-board-ai External AI-vs-AI Match Referee")
     parser.add_argument("--game", choices=["chess", "xiangqi", "gomoku", "gomoku9"], default="chess")
-    parser.add_argument("--bot-a", required=True, help="Command to launch Bot A (e.g. 'python tools/bots/py_greedy_bot.py')")
+    parser.add_argument("--bot-a", required=True, help="Command to launch Bot A (e.g. 'python tools/bots/gemini_4_neon_bot.py')")
     parser.add_argument("--bot-b", required=True, help="Command to launch Bot B (e.g. 'python tools/bots/py_random_bot.py')")
     parser.add_argument("--name-a", default="Bot-A", help="Display name for Bot A")
     parser.add_argument("--name-b", default="Bot-B", help="Display name for Bot B")
