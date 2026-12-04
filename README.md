@@ -148,6 +148,7 @@ python -m http.server 8080 -d web
 
 ## 开源致谢与许可证
 
-- 本项目采用 **[MIT License](LICENSE)** 开源。
+- 本项目全部自研源码与前端原创矢量图形（包括 [`web/pieces.js`](web/pieces.js) 中的 `64×64` 原创国际象棋/中国象棋/五子棋 SVG 棋子）均采用 **[MIT License](LICENSE)** 开源。
 - 国际象棋底层位棋盘与走法生成规则复用 MoonBit 社区包 [`L76148/moonchess`](https://github.com/L76148/moonchess)（`Apache-2.0` License）。
 - 中国象棋底层规则与中文记谱复用 MoonBit 社区包 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（`Apache-2.0` License）。
+- 完整第三方依赖与资源来源说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

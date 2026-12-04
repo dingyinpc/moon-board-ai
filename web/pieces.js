@@ -1,5 +1,5 @@
-// Bespoke high-craft Vector SVG pieces for moon-board-ai:
-// - Standard Staunton Chess pieces (ivory-gold White & obsidian-silver Black with 3D shading)
+// Original Vector SVG pieces for moon-board-ai (MIT License, Copyright (c) 2026 dingyi NPC)
+// - Original 64x64 architectural Staunton Chess pieces (ivory-gold White & obsidian-silver Black)
 // - Carved beveled wooden Xiangqi medallions (traditional calligraphy & dual-ring engraving)
 // - 3D glossy Slate & Shell Gomoku stones
 
@@ -54,65 +54,85 @@ export function createSharedSvgDefs() {
   </svg>`;
 }
 
-// High-craft Staunton Chess SVG geometry (45x45 viewBox)
+function chessPedestal(halfWidth, fill, stroke, accent) {
+  const x1 = 32 - halfWidth;
+  const w = halfWidth * 2;
+  const bx1 = x1 + 3;
+  const bx2 = x1 + w - 3;
+  const tx1 = x1 + 6;
+  const tx2 = x1 + w - 6;
+  return `
+    <path d="M${bx1} 49 L${tx1} 43.5 L${tx2} 43.5 L${bx2} 49 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.9" stroke-linejoin="round" />
+    <rect x="${x1}" y="48.5" width="${w}" height="6.5" rx="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.9" />
+    <line x1="${x1 + 3.5}" y1="51.75" x2="${x1 + w - 3.5}" y2="51.75" stroke="${accent}" stroke-width="1.35" stroke-linecap="round" opacity="0.85" />
+  `;
+}
+
+// Original architectural Staunton Chess SVG geometry (64x64 viewBox)
 export function renderChessPieceSvg(code) {
   const isWhite = code === code.toUpperCase();
   const kind = code.toLowerCase();
   const fill = isWhite ? "url(#chess-white-fill)" : "url(#chess-black-fill)";
   const stroke = isWhite ? "#2c241b" : "#0b0e14";
-  const accent = isWhite ? "#6e5a42" : "#cbd5e1";
+  const accent = isWhite ? "#7c6548" : "#cbd5e1";
 
   let body = "";
   if (kind === "k") {
     body = `
-      <path d="M22.5 11.63V6M20 8h5" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
-      <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0" fill="none" stroke="${accent}" stroke-width="1.35" stroke-linecap="round"/>
+      <rect x="30.2" y="5.5" width="3.6" height="10" rx="1.2" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <rect x="26.5" y="8.2" width="11" height="3.4" rx="1.2" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <path d="M18.5 43.5 L14 25.5 C13.2 20.5 18.8 18.5 24 22 L32 27.5 L40 22 C45.2 18.5 50.8 20.5 50 25.5 L45.5 43.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <path d="M25.5 32.5 C24 23.5 26.8 16.2 32 14.8 C37.2 16.2 40 23.5 38.5 32.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="1.9" stroke-linejoin="round" />
+      <path d="M21 39.2 H43 M32 19 V29.5" fill="none" stroke="${accent}" stroke-width="1.45" stroke-linecap="round" />
+      ${chessPedestal(18.5, fill, stroke, accent)}
     `;
   } else if (kind === "q") {
     body = `
-      <circle cx="6" cy="12" r="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
-      <circle cx="14" cy="9" r="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
-      <circle cx="22.5" cy="8" r="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
-      <circle cx="31" cy="9" r="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
-      <circle cx="39" cy="12" r="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
-      <path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none" stroke="${accent}" stroke-width="1.35" stroke-linecap="round"/>
+      <path d="M20.5 43.5 L13.5 19.5 L21.5 26 L23.5 14 L28.5 24.5 L32 11.5 L35.5 24.5 L40.5 14 L42.5 26 L50.5 19.5 L43.5 43.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <circle cx="13" cy="18.2" r="2.4" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <circle cx="23.2" cy="13" r="2.4" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <circle cx="32" cy="10.4" r="2.6" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <circle cx="40.8" cy="13" r="2.4" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <circle cx="51" cy="18.2" r="2.4" fill="${fill}" stroke="${stroke}" stroke-width="1.6" />
+      <path d="M21.5 37.5 Q32 34.8 42.5 37.5 M23.5 40.5 H40.5" fill="none" stroke="${accent}" stroke-width="1.4" stroke-linecap="round" />
+      ${chessPedestal(18, fill, stroke, accent)}
     `;
   } else if (kind === "r") {
     body = `
-      <path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M34 14l-3 3H14l-3-3" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M31 17v12.5H14V17" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M31 29.5l1.5 2.5h-20l1.5-2.5" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M11 14h23M14 17h17M14 29.5h17M12 35.5h21" fill="none" stroke="${accent}" stroke-width="1.2"/>
+      <path d="M20.5 43.5 L22.2 22.5 L41.8 22.5 L43.5 43.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <path d="M16 20 L16 10.5 L22.5 10.5 L22.5 15.2 L28.5 15.2 L28.5 10.5 L35.5 10.5 L35.5 15.2 L41.5 15.2 L41.5 10.5 L48 10.5 L48 20 L42 23.5 L22 23.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <path d="M22.8 28.5 H41.2 M22 36 H42" fill="none" stroke="${accent}" stroke-width="1.35" stroke-linecap="round" />
+      ${chessPedestal(17.5, fill, stroke, accent)}
     `;
   } else if (kind === "b") {
     body = `
-      <path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <circle cx="22.5" cy="8" r="2.5" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>
-      <path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" fill="none" stroke="${accent}" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M21.5 43.5 C23 36.5 25 32.5 25 32.5 H39 C39 32.5 41 36.5 42.5 43.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <circle cx="32" cy="9.5" r="2.8" fill="${fill}" stroke="${stroke}" stroke-width="1.7" />
+      <path d="M32 12.2 C22.5 17.5 21.5 26 25 30.5 H39 C42.5 26 41.5 17.5 32 12.2 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <rect x="22.5" y="29.5" width="19" height="3.6" rx="1.8" fill="${fill}" stroke="${stroke}" stroke-width="1.8" />
+      <line x1="34.5" y1="16.5" x2="38.5" y2="20.5" stroke="${stroke}" stroke-width="2" stroke-linecap="round" />
+      <path d="M32 19.5 V25.5 M29 22.5 H35" fill="none" stroke="${accent}" stroke-width="1.65" stroke-linecap="round" />
+      ${chessPedestal(17, fill, stroke, accent)}
     `;
   } else if (kind === "n") {
     body = `
-      <path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="${fill}" stroke="${stroke}" stroke-width="1.5" stroke-linejoin="round"/>
-      <circle cx="9.5" cy="25.5" r="0.8" fill="${accent}"/>
-      <ellipse cx="14.9" cy="15.8" rx="0.8" ry="1.5" transform="rotate(30 14.9 15.8)" fill="${accent}"/>
-      <path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34-2.37-4.49-5.79-6.64-9.19-7.16l-.51-.1z" fill="${accent}" opacity="0.35"/>
+      <path d="M21.5 43.5 C21.5 36.8 23.8 31.8 27.5 28.2 L21 26.5 L15.5 28.6 C13.4 29.2 12 27.4 13 25 L18 17 L21.8 13.5 L22.2 8.8 L27 12.2 C35.8 12.4 45.2 19 46 31.5 C46.4 36.8 45 40.5 44 43.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <path d="M29.5 14.5 C36.5 16.5 42 22.5 42.5 35.5" fill="none" stroke="${accent}" stroke-width="1.65" stroke-linecap="round" opacity="0.85" />
+      <circle cx="20.8" cy="18.2" r="1.45" fill="${accent}" />
+      <circle cx="15.4" cy="25.8" r="0.95" fill="${accent}" />
+      ${chessPedestal(17.5, fill, stroke, accent)}
     `;
   } else {
-    // Pawn
     body = `
-      <path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="${fill}" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M14.5 36.5h16" fill="none" stroke="${accent}" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+      <path d="M23 43.5 C24.5 35.5 26 29.5 27.2 25.5 H36.8 C38 29.5 39.5 35.5 41 43.5 Z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+      <rect x="24" y="23" width="16" height="3.2" rx="1.6" fill="${fill}" stroke="${stroke}" stroke-width="1.8" />
+      <circle cx="32" cy="16.5" r="7" fill="${fill}" stroke="${stroke}" stroke-width="2" />
+      <path d="M28.8 13.5 A 4.2 4.2 0 0 1 33.8 12.2" fill="none" stroke="${accent}" stroke-width="1.35" stroke-linecap="round" opacity="0.8" />
+      ${chessPedestal(15.5, fill, stroke, accent)}
     `;
   }
 
-  return `<svg class="chess-piece-svg ${isWhite ? "white" : "black"}" viewBox="0 0 45 45" aria-label="${CHESS_NAMES[code] || code}">${body}</svg>`;
+  return `<svg class="chess-piece-svg ${isWhite ? "white" : "black"}" viewBox="0 0 64 64" aria-label="${CHESS_NAMES[code] || code}">${body}</svg>`;
 }
 
 // Carved dual-ring beveled wooden Xiangqi token SVG (64x64 viewBox)
