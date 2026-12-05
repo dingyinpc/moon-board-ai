@@ -8,3 +8,4 @@ web/dist/
 web/engine.js
 __pycache__/
 *.pyc
+tools/.studio_cache/

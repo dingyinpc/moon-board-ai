@@ -23,88 +23,81 @@ fn phase_weight(kind : @moonchess.PieceKind) -> Int32 {
 }
 
 ///|
-/// Piece-Square Tables (White's perspective, index 0 = a8 .. index 63 = h1).
-let pst_pawn : FixedArray[Int32] = [
-  0, 0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 50, 50, 50, 10, 10, 20, 30, 30, 20,
-  10, 10, 5, 5, 10, 27, 27, 10, 5, 5, 0, 0, 0, 24, 24, 0, 0, 0, 5, -5, -10, 0, 0,
-  -10, -5, 5, 5, 10, 10, -20, -20, 10, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0,
-]
-
-///|
-let pst_knight : FixedArray[Int32] = [
-  -50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 0, 0, 0, -20, -40, -30, 0,
-  10, 15, 15, 10, 0, -30, -30, 5, 15, 20, 20, 15, 5, -30, -30, 0, 15, 20, 20, 15,
-  0, -30, -30, 5, 10, 15, 15, 10, 5, -30, -40, -20, 0, 5, 5, 0, -20, -40, -50, -40,
-  -30, -30, -30, -30, -40, -50,
-]
-
-///|
-let pst_bishop : FixedArray[Int32] = [
-  -20, -10, -10, -10, -10, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5,
-  10, 10, 5, 0, -10, -10, 5, 5, 10, 10, 5, 5, -10, -10, 0, 10, 10, 10, 10, 0, -10,
-  -10, 10, 10, 10, 10, 10, 10, -10, -10, 5, 0, 0, 0, 0, 5, -10, -20, -10, -10, -10,
-  -10, -10, -10, -20,
-]
-
-///|
-let pst_rook : FixedArray[Int32] = [
-  0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, 10, 10, 10, 10, 5, -5, 0, 0, 0, 0, 0, 0, -5,
-  -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5,
-  0, 0, 0, 0, 0, 0, -5, 0, 0, 0, 5, 5, 0, 0, 0,
-]
-
-///|
-let pst_queen : FixedArray[Int32] = [
-  -20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 5,
-  5, 5, 0, -10, -5, 0, 5, 5, 5, 5, 0, -5, 0, 0, 5, 5, 5, 5, 0, -5, -10, 5, 5, 5,
-  5, 5, 0, -10, -10, 0, 5, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20,
-]
-
-///|
-let pst_king_mg : FixedArray[Int32] = [
-  -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30,
-  -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30,
-  -20, -30, -30, -40, -40, -30, -30, -20, -10, -20, -20, -20, -20, -20, -20, -10,
-  20, 20, 0, 0, 0, 0, 20, 20, 20, 30, 10, 0, 0, 10, 30, 20,
-]
-
-///|
-let pst_king_eg : FixedArray[Int32] = [
-  -50, -40, -30, -20, -20, -30, -40, -50, -30, -20, -10, 0, 0, -10, -20, -30, -30,
-  -10, 20, 30, 30, 20, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 30,
-  40, 40, 30, -10, -30, -30, -10, 20, 30, 30, 20, -10, -30, -30, -30, 0, 0, 0, 0,
-  -30, -30, -50, -30, -30, -30, -30, -30, -30, -50,
-]
-
-///|
-fn pst_index(color : @moonchess.Color, sq : @moonchess.Square) -> Int32 {
-  match color {
-    White => (7 - sq.rank()) * 8 + sq.file()
-    Black => sq.rank() * 8 + sq.file()
-  }
-}
-
-///|
+/// Parametric positional evaluation bonus in centipawns (White/Black symmetric).
+/// Computed purely from board geometry (rank advancement, central control,
+/// edge penalties, and king safety/endgame centralization) with zero external tables.
 fn pst_bonus(
   kind : @moonchess.PieceKind,
   color : @moonchess.Color,
   sq : @moonchess.Square,
   is_endgame : Bool,
 ) -> Int32 {
-  let idx = pst_index(color, sq)
+  let r = sq.rank()
+  let f = sq.file()
+  let adv = match color {
+    White => r
+    Black => 7 - r
+  }
+  let file_dist = if f <= 3 { 3 - f } else { f - 4 }
+  let rank_dist = if adv <= 3 { 3 - adv } else { adv - 4 }
+  let manh_center = file_dist + rank_dist
   match kind {
-    Pawn => pst_pawn[idx]
-    Knight => pst_knight[idx]
-    Bishop => pst_bishop[idx]
-    Rook => pst_rook[idx]
-    Queen => pst_queen[idx]
-    King => if is_endgame { pst_king_eg[idx] } else { pst_king_mg[idx] }
+    Pawn =>
+      if adv == 0 || adv == 7 {
+        0
+      } else if is_endgame {
+        (adv - 1) * (adv + 2) * 3 - file_dist * 2
+      } else if adv == 1 {
+        if file_dist == 0 {
+          -18
+        } else {
+          6 - file_dist * 2
+        }
+      } else {
+        let passed_push = if adv >= 5 { (adv - 4) * 18 } else { 0 }
+        (adv - 1) * 7 + (3 - file_dist) * 6 + passed_push
+      }
+    Knight => {
+      let outpost = if adv >= 3 && adv <= 5 && file_dist <= 1 { 8 } else { 0 }
+      (3 - file_dist) * 9 + (3 - rank_dist) * 8 - 22 + outpost
+    }
+    Bishop => (3 - manh_center) * 5 + (if adv == 0 { -10 } else { 4 })
+    Rook => {
+      let central_file = (3 - file_dist) * 3
+      let seventh = if adv == 6 { 24 } else { 0 }
+      let idle_corner = if adv == 0 && file_dist >= 2 { -4 } else { 0 }
+      central_file + seventh + idle_corner
+    }
+    Queen =>
+      (3 - manh_center) * 3 + (if adv == 0 && file_dist >= 2 { -8 } else { 0 })
+    King =>
+      if is_endgame {
+        (3 - manh_center) * 14 - 16
+      } else if adv == 0 {
+        if file_dist == 2 {
+          24
+        } else if file_dist == 3 {
+          18
+        } else if file_dist == 1 {
+          8
+        } else {
+          -4
+        }
+      } else if adv == 1 {
+        if file_dist >= 2 {
+          10
+        } else {
+          -12
+        }
+      } else {
+        -20 - adv * 8 + file_dist * 4
+      }
   }
 }
 
 ///|
 /// Static heuristic evaluation (in centipawns) from the side-to-move's perspective.
-/// Combines material balance, tapered middlegame/endgame Piece-Square Tables,
+/// Combines material balance, tapered middlegame/endgame parametric positional terms,
 /// bishop pair bonus, and side-to-move tempo.
 pub fn ChessGame::evaluate(self : ChessGame) -> Int32 {
   let p = self.pos

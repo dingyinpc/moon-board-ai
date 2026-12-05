@@ -52,63 +52,53 @@ class SearchTimeout(Exception):
 CHESS_MAT = {"P": 100, "N": 320, "B": 335, "R": 500, "Q": 920, "K": 20000}
 CHESS_PHASE_W = {"P": 0, "N": 1, "B": 1, "R": 2, "Q": 4, "K": 0}
 
-# Piece-square tables from White's perspective (index 0 = a8, index 63 = h1)
-PST_P_MG = (
-  0,0,0,0,0,0,0,0,75,85,85,95,95,85,85,75,25,30,35,45,45,35,30,25,8,10,16,28,28,16,10,8,2,4,10,24,24,10,
-  4,2,4,-2,-4,4,4,-4,-2,4,6,10,10,-20,-20,10,10,6,0,0,0,0,0,0,0,0,
-)
-PST_P_EG = (
-  0,0,0,0,0,0,0,0,130,130,130,135,135,130,130,130,75,75,75,80,80,75,75,75,40,40,42,45,45,42,40,40,20,20,
-  22,24,24,22,20,20,8,8,8,10,10,8,8,8,4,4,4,4,4,4,4,4,0,0,0,0,0,0,0,0,
-)
-PST_N = (
-  -45,-35,-25,-25,-25,-25,-35,-45,-35,-15,0,6,6,0,-15,-35,-25,5,16,20,20,16,5,-25,-25,6,18,26,26,18,6,
-  -25,-25,5,18,26,26,18,5,-25,-25,6,14,20,20,14,6,-25,-35,-18,0,6,6,0,-18,-35,-45,-35,-25,-25,-25,-25,
-  -35,-45,
-)
-PST_B = (
-  -20,-10,-10,-10,-10,-10,-10,-20,-10,4,0,0,0,0,4,-10,-10,6,10,14,14,10,6,-10,-10,8,12,16,16,12,8,-10,
-  -10,4,14,16,16,14,4,-10,-10,10,12,12,12,12,10,-10,-10,10,4,4,4,4,10,-10,-20,-10,-12,-10,-10,-12,-10,
-  -20,
-)
-PST_R = (
-  4,6,8,12,12,8,6,4,16,22,24,26,26,24,22,16,-4,0,2,4,4,2,0,-4,-4,0,2,4,4,2,0,-4,-4,0,2,4,4,2,0,-4,-4,0,
-  2,4,4,2,0,-4,-4,0,2,6,6,2,0,-4,0,0,6,12,12,6,0,0,
-)
-PST_Q = (
-  -20,-10,-10,-5,-5,-10,-10,-20,-10,0,4,2,2,4,0,-10,-10,4,6,6,6,6,4,-10,-5,2,6,8,8,6,2,-5,0,2,6,8,8,6,2,
-  -5,-10,4,6,6,6,6,4,-10,-10,0,4,2,2,0,0,-10,-20,-10,-10,-5,-5,-10,-10,-20,
-)
-PST_K_MG = (
-  -35,-45,-45,-55,-55,-45,-45,-35,-35,-45,-45,-55,-55,-45,-45,-35,-35,-45,-45,-55,-55,-45,-45,-35,-35,
-  -45,-45,-55,-55,-45,-45,-35,-25,-35,-35,-45,-45,-35,-35,-25,-15,-25,-25,-25,-25,-25,-25,-15,16,18,0,
-  -4,-4,0,18,16,22,34,12,0,0,10,34,22,
-)
-PST_K_EG = (
-  -45,-30,-20,-15,-15,-20,-30,-45,-25,-10,0,6,6,0,-10,-25,-20,0,16,22,22,16,0,-20,-15,6,22,30,30,22,6,
-  -15,-15,6,22,30,30,22,6,-15,-20,0,16,22,22,16,0,-20,-25,-10,0,6,6,0,-10,-25,-45,-30,-20,-15,-15,-20,
-  -30,-45,
-)
-
-# Precompute mirrored Black PSTs (flip rank: row -> 7 - row)
-def _mirror_64(tbl: Tuple[int, ...]) -> Tuple[int, ...]:
-  out = [0] * 64
-  for r in range(8):
-    for c in range(8):
-      out[(7 - r) * 8 + c] = tbl[r * 8 + c]
-  return tuple(out)
+def _chess_geo_bonus(kind: str, sq: int, is_endgame: bool) -> int:
+  r, c = divmod(sq, 8)
+  adv = 7 - r
+  cdist = 3 - c if c <= 3 else c - 4
+  rdist = 3 - adv if adv <= 3 else adv - 4
+  center_prox = 3 - cdist - rdist
+  if kind == "P":
+    if adv == 0 or adv == 7:
+      return 0
+    if is_endgame:
+      return (adv - 1) * (adv + 3) * 3 - cdist * 2
+    if adv == 1:
+      return -18 if cdist == 0 else (8 - cdist * 2)
+    if adv == 2:
+      return (3 - cdist) * 5 + 4
+    return (adv - 1) * 10 + (3 - cdist) * 6 + (28 if adv == 6 else 0)
+  if kind == "N":
+    outpost = 10 if (3 <= adv <= 5 and cdist <= 1) else 0
+    return (3 - cdist) * 10 + (3 - rdist) * 9 - 26 + outpost
+  if kind == "B":
+    return center_prox * 5 + (-10 if adv == 0 else 4)
+  if kind == "R":
+    return (3 - cdist) * 3 + (24 if adv == 6 else 0) + (-4 if adv == 0 and cdist >= 2 else 0)
+  if kind == "Q":
+    return center_prox * 3 + (-8 if adv == 0 and cdist >= 2 else 0)
+  # King
+  if is_endgame:
+    return center_prox * 14 - 16
+  if adv == 0:
+    return 24 if cdist == 2 else (18 if cdist == 3 else (6 if cdist == 1 else -4))
+  if adv == 1:
+    return 10 if cdist >= 2 else -12
+  return -24 - adv * 8 + cdist * 4
 
 
-CHESS_PST_MG = {
-  "P": PST_P_MG, "N": PST_N, "B": PST_B, "R": PST_R, "Q": PST_Q, "K": PST_K_MG,
-  "p": _mirror_64(PST_P_MG), "n": _mirror_64(PST_N), "b": _mirror_64(PST_B),
-  "r": _mirror_64(PST_R), "q": _mirror_64(PST_Q), "k": _mirror_64(PST_K_MG),
-}
-CHESS_PST_EG = {
-  "P": PST_P_EG, "N": PST_N, "B": PST_B, "R": PST_R, "Q": PST_Q, "K": PST_K_EG,
-  "p": _mirror_64(PST_P_EG), "n": _mirror_64(PST_N), "b": _mirror_64(PST_B),
-  "r": _mirror_64(PST_R), "q": _mirror_64(PST_Q), "k": _mirror_64(PST_K_EG),
-}
+def _build_chess_pst(is_endgame: bool) -> Dict[str, Tuple[int, ...]]:
+  tables: Dict[str, Tuple[int, ...]] = {}
+  for k in ("P", "N", "B", "R", "Q", "K"):
+    w_tbl = tuple(_chess_geo_bonus(k, sq, is_endgame) for sq in range(64))
+    b_tbl = tuple(w_tbl[(7 - (sq >> 3)) * 8 + (sq & 7)] for sq in range(64))
+    tables[k] = w_tbl
+    tables[k.lower()] = b_tbl
+  return tables
+
+
+CHESS_PST_MG = _build_chess_pst(False)
+CHESS_PST_EG = _build_chess_pst(True)
 
 # Verified classical Grandmaster Chess opening book (move-prefix -> weighted responses)
 CHESS_BOOK: Dict[Tuple[str, ...], List[Tuple[str, str]]] = {
@@ -925,49 +915,40 @@ class ChessEngine:
 
 XQ_MAT = {"K": 20000, "R": 900, "C": 460, "N": 420, "B": 210, "A": 210, "P": 100}
 
-# Red perspective 9x10 PSTs (row 0 = Black back rank, row 9 = Red back rank)
-XQ_PST_P = (
-  0,0,0,0,0,0,0,0,0,90,110,130,150,160,150,130,110,90,90,120,145,175,185,175,145,120,90,85,110,135,160,
-  170,160,135,110,85,65,85,105,120,130,120,105,85,65,6,0,12,0,18,0,12,0,6,0,0,4,0,8,0,4,0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-)
-XQ_PST_R = (
-  14,18,16,24,20,24,16,18,14,20,26,24,34,30,34,24,26,20,16,22,22,30,26,30,22,22,16,12,18,18,26,22,26,18,
-  18,12,10,16,16,24,20,24,16,16,10,8,14,14,22,18,22,14,14,8,6,12,12,20,14,20,12,12,6,4,10,10,18,12,18,
-  10,10,4,6,12,12,18,10,18,12,12,6,-6,6,8,16,10,16,8,6,-6,
-)
-XQ_PST_N = (
-  -8,4,12,14,10,14,12,4,-8,2,14,22,28,20,28,22,14,2,4,18,28,34,36,34,28,18,4,2,16,26,30,32,30,26,16,2,0,
-  14,22,26,28,26,22,14,0,-2,10,18,22,24,22,18,10,-2,-4,6,14,16,18,16,14,6,-4,-6,4,12,14,12,14,12,4,-6,
-  -8,0,6,6,0,6,6,0,-8,-14,-6,0,0,-4,0,0,-6,-14,
-)
-XQ_PST_C = (
-  6,8,6,4,2,4,6,8,6,8,10,10,12,16,12,10,10,8,6,10,12,16,22,16,12,10,6,4,8,10,14,20,14,10,8,4,4,6,8,12,
-  18,12,8,6,4,2,6,8,12,20,12,8,6,2,4,8,10,14,24,14,10,8,4,6,12,12,16,30,16,12,12,6,2,6,6,8,16,8,6,6,2,0,
-  2,4,6,8,6,4,2,0,
-)
-XQ_PST_K = (
-  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-4,-2,-4,0,0,0,0,0,0,2,6,2,0,0,0,0,0,0,8,14,8,0,0,0,
-)
-XQ_PST_GUARD = tuple(0 for _ in range(90))
+def _xq_geo_bonus(kind: str, sq: int) -> int:
+  r, c = divmod(sq, 9)
+  adv = 9 - r
+  cdist = abs(c - 4)
+  if kind == "P":
+    if adv < 5:
+      return 12 if adv == 4 else (4 if adv == 3 and c % 2 == 0 else 0)
+    if adv == 9:
+      return (4 - cdist) * 8
+    return 66 + (adv - 5) * 18 + (4 - cdist) * 14
+  if kind == "R":
+    return (4 - cdist) * 4 + adv * 2 + (-8 if adv == 0 and cdist == 4 else 0) + (6 if adv >= 7 and cdist <= 2 else 0)
+  if kind == "N":
+    return (4 - cdist) * 7 + min(adv, 7) * 3 - (12 if adv == 0 else 0) - (10 if cdist == 4 else 0)
+  if kind == "C":
+    return (4 - cdist) * 4 + (14 if cdist == 0 and adv in (2, 4, 7) else 0) + (6 if adv in (2, 7) else 0)
+  if kind == "K":
+    if adv == 0:
+      return 12 if cdist == 0 else 6
+    return 2 if adv == 1 else (-6 if adv == 2 else 0)
+  return 0
 
 
-def _mirror_90(tbl: Tuple[int, ...]) -> Tuple[int, ...]:
-  out = [0] * 90
-  for r in range(10):
-    for c in range(9):
-      out[(9 - r) * 9 + c] = tbl[r * 9 + c]
-  return tuple(out)
+def _build_xq_pst() -> Dict[str, Tuple[int, ...]]:
+  tables: Dict[str, Tuple[int, ...]] = {}
+  for k in ("P", "R", "N", "C", "K", "A", "B"):
+    r_tbl = tuple(_xq_geo_bonus(k, sq) for sq in range(90))
+    b_tbl = tuple(r_tbl[(9 - (sq // 9)) * 9 + (sq % 9)] for sq in range(90))
+    tables[k] = r_tbl
+    tables[k.lower()] = b_tbl
+  return tables
 
 
-XQ_PST = {
-  "P": XQ_PST_P, "R": XQ_PST_R, "N": XQ_PST_N, "C": XQ_PST_C, "K": XQ_PST_K,
-  "A": XQ_PST_GUARD, "B": XQ_PST_GUARD,
-  "p": _mirror_90(XQ_PST_P), "r": _mirror_90(XQ_PST_R), "n": _mirror_90(XQ_PST_N),
-  "c": _mirror_90(XQ_PST_C), "k": _mirror_90(XQ_PST_K),
-  "a": XQ_PST_GUARD, "b": XQ_PST_GUARD,
-}
+XQ_PST = _build_xq_pst()
 
 XQ_SQ_NAMES = tuple(chr(97 + (i % 9)) + str(9 - (i // 9)) for i in range(90))
 XQ_NAME_TO_SQ = {name: i for i, name in enumerate(XQ_SQ_NAMES)}

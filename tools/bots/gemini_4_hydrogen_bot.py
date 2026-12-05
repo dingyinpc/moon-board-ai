@@ -64,63 +64,52 @@ CH_Z_TURN = _rand64()
 CH_Z_CASTLE = [_rand64() for _ in range(16)]
 CH_Z_EP = [_rand64() for _ in range(65)]  # index 64 => none
 
-# White perspective tables (index 0 = a8 .. 63 = h1)
-CH_PST_P_MG = (
-  0,0,0,0,0,0,0,0,78,88,90,96,96,90,88,78,26,32,38,50,50,38,32,26,8,12,18,30,30,18,12,8,2,6,14,26,26,14,
-  6,2,4,-2,-4,6,6,-4,-2,4,8,12,12,-22,-22,12,12,8,0,0,0,0,0,0,0,0,
-)
-CH_PST_P_EG = (
-  0,0,0,0,0,0,0,0,135,135,135,140,140,135,135,135,78,78,80,85,85,80,78,78,42,42,44,48,48,44,42,42,20,20,
-  22,25,25,22,20,20,8,8,8,10,10,8,8,8,4,4,4,4,4,4,4,4,0,0,0,0,0,0,0,0,
-)
-CH_PST_N = (
-  -48,-36,-24,-22,-22,-24,-36,-48,-34,-14,2,8,8,2,-14,-34,-22,6,18,22,22,18,6,-22,-20,8,20,28,28,20,8,
-  -20,-20,6,20,28,28,20,6,-20,-22,8,16,20,20,16,8,-22,-34,-18,0,8,8,0,-18,-34,-48,-36,-24,-22,-22,-24,
-  -36,-48,
-)
-CH_PST_B = (
-  -18,-10,-10,-10,-10,-10,-10,-18,-10,6,0,2,2,0,6,-10,-10,8,12,16,16,12,8,-10,-10,10,14,18,18,14,10,-10,
-  -10,6,16,18,18,16,6,-10,-10,12,14,14,14,14,12,-10,-10,12,4,6,6,4,12,-10,-18,-10,-14,-10,-10,-14,-10,
-  -18,
-)
-CH_PST_R = (
-  4,6,10,14,14,10,6,4,18,24,26,28,28,26,24,18,-4,0,4,6,6,4,0,-4,-4,0,4,6,6,4,0,-4,-4,0,4,6,6,4,0,-4,-4,
-  0,4,6,6,4,0,-4,-4,0,4,8,8,4,0,-4,0,2,8,14,14,8,2,0,
-)
-CH_PST_Q = (
-  -20,-10,-10,-4,-4,-10,-10,-20,-10,2,6,4,4,6,2,-10,-10,4,8,8,8,8,4,-10,-4,2,6,10,10,6,2,-4,0,2,6,10,10,
-  6,2,-4,-10,4,8,8,8,8,4,-10,-10,2,6,4,4,2,2,-10,-20,-10,-10,-4,-4,-10,-10,-20,
-)
-CH_PST_K_MG = (
-  -35,-45,-45,-55,-55,-45,-45,-35,-35,-45,-45,-55,-55,-45,-45,-35,-35,-45,-45,-55,-55,-45,-45,-35,-35,
-  -45,-45,-55,-55,-45,-45,-35,-25,-35,-35,-45,-45,-35,-35,-25,-14,-24,-24,-26,-26,-24,-24,-14,18,20,2,
-  -4,-4,2,20,18,24,36,14,0,0,12,36,24,
-)
-CH_PST_K_EG = (
-  -45,-30,-20,-14,-14,-20,-30,-45,-24,-10,2,8,8,2,-10,-24,-18,2,18,24,24,18,2,-18,-14,8,24,32,32,24,8,
-  -14,-14,8,24,32,32,24,8,-14,-18,2,18,24,24,18,2,-18,-24,-10,2,8,8,2,-10,-24,-45,-30,-20,-14,-14,-20,
-  -30,-45,
-)
+def _ch_geo_bonus(kind: str, sq: int, is_endgame: bool) -> int:
+  r, c = divmod(sq, 8)
+  adv = 7 - r
+  cdist = 3 - c if c <= 3 else c - 4
+  rdist = 3 - adv if adv <= 3 else adv - 4
+  center_prox = 3 - cdist - rdist
+  if kind == "P":
+    if adv == 0 or adv == 7:
+      return 0
+    if is_endgame:
+      return (adv - 1) * (adv + 3) * 3 - cdist * 2
+    if adv == 1:
+      return -20 if cdist == 0 else (10 - cdist * 2)
+    if adv == 2:
+      return (3 - cdist) * 6 + 4
+    return (adv - 1) * 10 + (3 - cdist) * 7 + (30 if adv == 6 else 0)
+  if kind == "N":
+    outpost = 12 if (3 <= adv <= 5 and cdist <= 1) else 0
+    return (3 - cdist) * 10 + (3 - rdist) * 10 - 26 + outpost
+  if kind == "B":
+    return center_prox * 5 + (-10 if adv == 0 else 5)
+  if kind == "R":
+    return (3 - cdist) * 4 + (26 if adv == 6 else 0) + (-4 if adv == 0 and cdist >= 2 else 0)
+  if kind == "Q":
+    return center_prox * 3 + (-8 if adv == 0 and cdist >= 2 else 0)
+  if is_endgame:
+    return center_prox * 15 - 16
+  if adv == 0:
+    return 26 if cdist == 2 else (18 if cdist == 3 else (8 if cdist == 1 else -4))
+  if adv == 1:
+    return 12 if cdist >= 2 else -12
+  return -24 - adv * 8 + cdist * 4
 
 
-def _flip_64(tbl: Tuple[int, ...]) -> Tuple[int, ...]:
-  res = [0] * 64
-  for r in range(8):
-    for c in range(8):
-      res[(7 - r) * 8 + c] = tbl[r * 8 + c]
-  return tuple(res)
+def _build_ch_pst(is_endgame: bool) -> Dict[str, Tuple[int, ...]]:
+  tables: Dict[str, Tuple[int, ...]] = {}
+  for k in ("P", "N", "B", "R", "Q", "K"):
+    w_tbl = tuple(_ch_geo_bonus(k, sq, is_endgame) for sq in range(64))
+    b_tbl = tuple(w_tbl[(7 - (sq >> 3)) * 8 + (sq & 7)] for sq in range(64))
+    tables[k] = w_tbl
+    tables[k.lower()] = b_tbl
+  return tables
 
 
-CH_MG = {
-  "P": CH_PST_P_MG, "N": CH_PST_N, "B": CH_PST_B, "R": CH_PST_R, "Q": CH_PST_Q, "K": CH_PST_K_MG,
-  "p": _flip_64(CH_PST_P_MG), "n": _flip_64(CH_PST_N), "b": _flip_64(CH_PST_B),
-  "r": _flip_64(CH_PST_R), "q": _flip_64(CH_PST_Q), "k": _flip_64(CH_PST_K_MG),
-}
-CH_EG = {
-  "P": CH_PST_P_EG, "N": CH_PST_N, "B": CH_PST_B, "R": CH_PST_R, "Q": CH_PST_Q, "K": CH_PST_K_EG,
-  "p": _flip_64(CH_PST_P_EG), "n": _flip_64(CH_PST_N), "b": _flip_64(CH_PST_B),
-  "r": _flip_64(CH_PST_R), "q": _flip_64(CH_PST_Q), "k": _flip_64(CH_PST_K_EG),
-}
+CH_MG = _build_ch_pst(False)
+CH_EG = _build_ch_pst(True)
 
 # Hydrogen prefers dynamic tactical lines
 CH_BOOK: Dict[Tuple[str, ...], List[Tuple[str, str]]] = {
@@ -897,48 +886,40 @@ XQ_PIECES = ("P", "A", "B", "N", "C", "R", "K", "p", "a", "b", "n", "c", "r", "k
 XQ_Z_PIECE = {p: [_rand64() for _ in range(90)] for p in XQ_PIECES}
 XQ_Z_TURN = _rand64()
 
-XQ_PST_P = (
-  0,0,0,0,0,0,0,0,0,92,114,134,155,166,155,134,114,92,92,122,148,178,190,178,148,122,92,86,112,138,162,
-  174,162,138,112,86,66,86,108,122,134,122,108,86,66,6,0,14,0,20,0,14,0,6,0,0,4,0,8,0,4,0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-)
-XQ_PST_R = (
-  14,20,18,26,22,26,18,20,14,22,28,26,36,32,36,26,28,22,16,24,24,32,28,32,24,24,16,12,18,18,26,22,26,18,
-  18,12,10,16,16,24,20,24,16,16,10,8,14,14,22,18,22,14,14,8,6,12,12,20,14,20,12,12,6,4,10,10,18,12,18,
-  10,10,4,6,12,12,18,10,18,12,12,6,-6,6,8,16,10,16,8,6,-6,
-)
-XQ_PST_N = (
-  -8,4,12,14,10,14,12,4,-8,2,14,22,28,20,28,22,14,2,4,18,28,34,36,34,28,18,4,2,16,26,30,34,30,26,16,2,0,
-  14,22,26,28,26,22,14,0,-2,10,18,22,24,22,18,10,-2,-4,6,14,16,18,16,14,6,-4,-6,4,12,14,12,14,12,4,-6,
-  -8,0,6,6,0,6,6,0,-8,-14,-6,0,0,-4,0,0,-6,-14,
-)
-XQ_PST_C = (
-  6,8,6,4,2,4,6,8,6,8,10,10,14,18,14,10,10,8,6,10,12,16,24,16,12,10,6,4,8,10,14,22,14,10,8,4,4,6,8,12,
-  20,12,8,6,4,2,6,8,12,22,12,8,6,2,4,8,10,14,26,14,10,8,4,6,12,12,16,32,16,12,12,6,2,6,6,8,18,8,6,6,2,0,
-  2,4,6,8,6,4,2,0,
-)
-XQ_PST_K = (
-  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-4,-2,-4,0,0,0,0,0,0,2,6,2,0,0,0,0,0,0,8,14,8,0,0,0,
-)
-XQ_PST_GUARD = tuple(0 for _ in range(90))
+def _xq_geo_bonus(kind: str, sq: int) -> int:
+  r, c = divmod(sq, 9)
+  adv = 9 - r
+  cdist = abs(c - 4)
+  if kind == "P":
+    if adv < 5:
+      return 14 if adv == 4 else (4 if adv == 3 and c % 2 == 0 else 0)
+    if adv == 9:
+      return (4 - cdist) * 8
+    return 68 + (adv - 5) * 20 + (4 - cdist) * 14
+  if kind == "R":
+    return (4 - cdist) * 4 + adv * 2 + (-8 if adv == 0 and cdist == 4 else 0) + (8 if adv >= 7 and cdist <= 2 else 0)
+  if kind == "N":
+    return (4 - cdist) * 8 + min(adv, 7) * 3 - (12 if adv == 0 else 0) - (10 if cdist == 4 else 0)
+  if kind == "C":
+    return (4 - cdist) * 4 + (16 if cdist == 0 and adv in (2, 4, 7) else 0) + (6 if adv in (2, 7) else 0)
+  if kind == "K":
+    if adv == 0:
+      return 14 if cdist == 0 else 6
+    return 2 if adv == 1 else (-6 if adv == 2 else 0)
+  return 0
 
 
-def _flip_90(tbl: Tuple[int, ...]) -> Tuple[int, ...]:
-  out = [0] * 90
-  for r in range(10):
-    for c in range(9):
-      out[(9 - r) * 9 + c] = tbl[r * 9 + c]
-  return tuple(out)
+def _build_xq_pst() -> Dict[str, Tuple[int, ...]]:
+  tables: Dict[str, Tuple[int, ...]] = {}
+  for k in ("P", "R", "N", "C", "K", "A", "B"):
+    r_tbl = tuple(_xq_geo_bonus(k, sq) for sq in range(90))
+    b_tbl = tuple(r_tbl[(9 - (sq // 9)) * 9 + (sq % 9)] for sq in range(90))
+    tables[k] = r_tbl
+    tables[k.lower()] = b_tbl
+  return tables
 
 
-XQ_PST = {
-  "P": XQ_PST_P, "R": XQ_PST_R, "N": XQ_PST_N, "C": XQ_PST_C, "K": XQ_PST_K,
-  "A": XQ_PST_GUARD, "B": XQ_PST_GUARD,
-  "p": _flip_90(XQ_PST_P), "r": _flip_90(XQ_PST_R), "n": _flip_90(XQ_PST_N),
-  "c": _flip_90(XQ_PST_C), "k": _flip_90(XQ_PST_K),
-  "a": XQ_PST_GUARD, "b": XQ_PST_GUARD,
-}
+XQ_PST = _build_xq_pst()
 
 XQ_BOOK: Dict[Tuple[str, ...], List[Tuple[str, str]]] = {
   (): [("b2e2", "左翼当头炮 (Hydrogen 急攻)"), ("h2e2", "右翼当头炮"), ("g3g4", "进七兵仙人指路")],

@@ -394,12 +394,21 @@ class FunctionWorker:
                 self.proc.kill()
 
 
+DEFAULT_PRELOAD_IDS = (
+    "builtin:gemini_4_neon_bot.py",
+    "builtin:gemini_4_hydrogen_bot.py",
+)
+STUDIO_CACHE_DIR = REPO_ROOT / "tools" / ".studio_cache"
+STUDIO_STATE_FILE = STUDIO_CACHE_DIR / "imported_state.json"
+
+
 class BotRegistry:
     """Thread-safe registry for built-in and drag-and-drop imported Python bots."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._temp_dir = Path(tempfile.mkdtemp(prefix="moon_board_studio_"))
+        STUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        self._temp_dir = STUDIO_CACHE_DIR
         self._runner_path = self._temp_dir / "_function_runner.py"
         self._runner_path.write_text(FUNCTION_BOT_RUNNER, encoding="utf-8")
         self._builtins: Dict[str, BotEntry] = {}
@@ -407,7 +416,64 @@ class BotRegistry:
         self._workers: Dict[Tuple[str, str], UciWorker] = {}
         self._fn_workers: Dict[str, FunctionWorker] = {}
         self._load_builtins()
+        self._restore_imported_state()
         atexit.register(self.cleanup)
+
+    def _restore_imported_state(self) -> None:
+        """Restores preloaded flagship bots and any persisted custom scripts across restarts."""
+        if STUDIO_STATE_FILE.exists():
+            try:
+                saved = json.loads(STUDIO_STATE_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                saved = {}
+        else:
+            saved = {"builtins": list(DEFAULT_PRELOAD_IDS), "customs": []}
+
+        builtin_ids = saved.get("builtins", list(DEFAULT_PRELOAD_IDS))
+        for bid in builtin_ids:
+            if bid in self._builtins:
+                self._imported[bid] = self._builtins[bid]
+
+        for item in saved.get("customs", []):
+            p = Path(item.get("path", ""))
+            if not p.exists():
+                continue
+            try:
+                code = p.read_text(encoding="utf-8")
+                proto = detect_bot_protocol(code)
+            except Exception:
+                continue
+            entry = BotEntry(
+                id=item["id"],
+                filename=item["filename"],
+                label=item.get("label") or Path(item["filename"]).stem,
+                protocol=proto,
+                path=p,
+                description=item.get("description") or "自定义 Python 脚本",
+                lines=len(code.splitlines()),
+                builtin=False,
+            )
+            self._imported[entry.id] = entry
+
+        self._save_imported_state_locked()
+
+    def _save_imported_state_locked(self) -> None:
+        builtins_list = [b.id for b in self._imported.values() if b.builtin]
+        customs_list = [
+            {
+                "id": b.id,
+                "filename": b.filename,
+                "label": b.label,
+                "description": b.description,
+                "path": str(b.path),
+            }
+            for b in self._imported.values()
+            if not b.builtin
+        ]
+        STUDIO_STATE_FILE.write_text(
+            json.dumps({"builtins": builtins_list, "customs": customs_list}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
     def _load_builtins(self) -> None:
         for item in BUILTIN_CATALOG:
@@ -454,10 +520,10 @@ class BotRegistry:
             src = self._builtins.get(builtin_id)
             if not src:
                 raise KeyError(f"Unknown built-in bot: {builtin_id}")
-            if builtin_id in self._imported:
-                return self._imported[builtin_id]
-            self._imported[builtin_id] = src
-            return src
+            if builtin_id not in self._imported:
+                self._imported[builtin_id] = src
+                self._save_imported_state_locked()
+            return self._imported[builtin_id]
 
     def import_custom(self, filename: str, code: str) -> BotEntry:
         clean_name = Path(filename or "custom_bot.py").name
@@ -494,6 +560,7 @@ class BotRegistry:
         )
         with self._lock:
             self._imported[bot_id] = entry
+            self._save_imported_state_locked()
         return entry
 
     def remove(self, bot_id: str) -> bool:
@@ -506,6 +573,8 @@ class BotRegistry:
             fw = self._fn_workers.pop(bot_id, None)
             if fw is not None:
                 fw.close()
+            if existed:
+                self._save_imported_state_locked()
             return existed
 
     def _get_or_spawn_fn_worker(self, entry: BotEntry) -> FunctionWorker:
@@ -664,7 +733,6 @@ class BotRegistry:
             for fw in self._fn_workers.values():
                 fw.close()
             self._fn_workers.clear()
-        shutil.rmtree(self._temp_dir, ignore_errors=True)
 
 
 def make_handler(registry: BotRegistry):
