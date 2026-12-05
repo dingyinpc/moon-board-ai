@@ -18,8 +18,8 @@ The following MoonBit community packages are imported via `moon.mod` (`mooncakes
 
 ## 2. Generated Media Assets
 
-The static visual and audio assets under `web/assets/` were generated specifically for `moon-board-ai` with zero third-party copyrighted samples and are distributed with the project:
+The static visual and audio assets under `web/assets/` were generated specifically for `moon-board-ai` during development with zero third-party copyrighted samples and are distributed with the project:
 
-- `web/assets/bg-salon.jpg` — AI-generated ambient salon backdrop illustration
-- `web/assets/wood-kaya.jpg` — AI-generated Kaya wood board texture
-- `web/assets/bgm.m4a` — AI-generated instrumental background music loop (`web/audio.js` also provides procedural Web Audio API sound effects with zero external samples)
+- `web/assets/bg-salon.jpg` — Custom ambient walnut salon backdrop generated via built-in AI image generation (`image-generator`)
+- `web/assets/wood-kaya.jpg` — Custom top-down Kaya wood board texture generated via built-in AI image generation (`image-generator`)
+- `web/assets/bgm.m4a` — Original 98.4s instrumental background music (`MoonBoard_Salon_Ambient`) generated via **Google Flow Music** (Lyria model, `flow-music` MCP); [`web/audio.js`](web/audio.js) additionally synthesizes all move/capture SFX procedurally via the Web Audio API with zero external audio samples.

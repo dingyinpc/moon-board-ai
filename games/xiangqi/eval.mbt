@@ -13,48 +13,9 @@ fn xq_piece_value(kind : @xq.Kind) -> Int32 {
 }
 
 ///|
-/// 9x10 Piece-Square Tables from Red's perspective (row 0 = rank 9 Black back rank .. row 9 = rank 0 Red back rank).
-let xq_pst_pawn : FixedArray[Int32] = [
-  10, 20, 30, 40, 45, 40, 30, 20, 10, // rank 9 (bottomed pawn, reduced mobility)
-   30, 50, 75, 100, 115, 100, 75, 50, 30, // rank 8 (palace pressure)
-   25, 45, 70, 95, 110, 95, 70, 45, 25, // rank 7
-   20, 35, 55, 75, 85, 75, 55, 35, 20, // rank 6
-   15, 25, 40, 55, 60, 55, 40, 25, 15, // rank 5 (just crossed river!)
-   0, 0, 5, 0, 10, 0, 5, 0, 0, // rank 4
-   0, 0, 0, 0, 5, 0, 0, 0, 0, // rank 3 (starting pawn rank)
-   0, 0, 0, 0, 0, 0, 0, 0, 0, // rank 2
-   0, 0, 0, 0, 0, 0, 0, 0, 0, // rank 1
-   0, 0, 0, 0, 0, 0, 0, 0, 0, // rank 0
-]
-
-///|
-let xq_pst_rook : FixedArray[Int32] = [
-  15, 25, 25, 30, 30, 30, 25, 25, 15, 20, 30, 30, 35, 40, 35, 30, 30, 20, 15, 25,
-  25, 30, 30, 30, 25, 25, 15, 10, 20, 25, 28, 30, 28, 25, 20, 10, 10, 20, 22, 26,
-  26, 26, 22, 20, 10, 8, 16, 18, 22, 22, 22, 18, 16, 8, 5, 14, 15, 18, 18, 18, 15,
-  14, 5, 4, 12, 14, 16, 16, 16, 14, 12, 4, 0, 10, 10, 15, 12, 15, 10, 10, 0, -5,
-  8, 8, 12, 10, 12, 8, 8, -5,
-]
-
-///|
-let xq_pst_cannon : FixedArray[Int32] = [
-  10, 10, 15, 20, 25, 20, 15, 10, 10, 10, 15, 18, 22, 25, 22, 18, 15, 10, 8, 12,
-  15, 20, 22, 20, 15, 12, 8, 5, 10, 14, 18, 24, 18, 14, 10, 5, 4, 8, 12, 16, 22,
-  16, 12, 8, 4, 2, 6, 10, 14, 20, 14, 10, 6, 2, 2, 5, 8, 12, 18, 12, 8, 5, 2, 5,
-  8, 10, 15, 24, 15, 10, 8, 5, // rank 2 (central cannon rank!)
-   0, 4, 6, 8, 12, 8, 6, 4, 0, 0, 2, 4, 6, 8, 6, 4, 2, 0,
-]
-
-///|
-let xq_pst_horse : FixedArray[Int32] = [
-  -10, 0, 10, 15, 10, 15, 10, 0, -10, 0, 15, 30, 35, 25, 35, 30, 15, 0, // rank 8 (wo-cao ma / palace threats)
-   5, 20, 32, 36, 30, 36, 32, 20, 5, 5, 18, 28, 32, 30, 32, 28, 18, 5, 0, 12, 22,
-  26, 26, 26, 22, 12, 0, 0, 10, 18, 22, 22, 22, 18, 10, 0, -5, 8, 14, 16, 16, 16,
-  14, 8, -5, -5, 5, 12, 14, 12, 14, 12, 5, -5, -10, 0, 6, 8, 6, 8, 6, 0, -10, -15,
-  -5, 0, 4, 0, 4, 0, -5, -15,
-]
-
-///|
+/// Parametric positional evaluation bonus for Xiangqi (Red/Black symmetric).
+/// Computed purely from board geometry (river crossing, central-file control,
+/// horse edge penalty, and palace guard synergy) with zero static lookup tables.
 fn xq_pst_bonus(piece : @xq.Piece, idx : Int32) -> Int32 {
   let file = idx % 9
   let rank = idx / 9
@@ -62,12 +23,39 @@ fn xq_pst_bonus(piece : @xq.Piece, idx : Int32) -> Int32 {
     Red => 9 - rank
     Black => rank
   }
-  let p_idx = pst_row * 9 + file
+  let adv = 9 - pst_row
+  let center_dist = if file <= 4 { 4 - file } else { file - 4 }
   match piece.kind {
-    Pawn => xq_pst_pawn[p_idx]
-    Rook => xq_pst_rook[p_idx]
-    Cannon => xq_pst_cannon[p_idx]
-    Horse => xq_pst_horse[p_idx]
+    Pawn =>
+      if adv < 5 {
+        if adv == 4 {
+          6 - center_dist
+        } else if adv == 3 && center_dist == 0 {
+          5
+        } else {
+          0
+        }
+      } else if adv == 9 {
+        (4 - center_dist) * 8 + 10
+      } else {
+        (adv - 4) * 16 + (4 - center_dist) * 14
+      }
+    Rook => {
+      let corner = if adv == 0 && center_dist == 4 { -8 } else { 0 }
+      let raid = if adv >= 7 && center_dist <= 2 { 6 } else { 0 }
+      (4 - center_dist) * 4 + adv * 2 + corner + raid
+    }
+    Cannon => {
+      let center_cannon = if adv == 2 && center_dist == 0 { 12 } else { 0 }
+      let front_pressure = if adv >= 5 && center_dist <= 1 { 8 } else { 0 }
+      (4 - center_dist) * 3 + center_cannon + front_pressure
+    }
+    Horse => {
+      let adv_cap = if adv > 7 { 7 } else { adv }
+      let back_pen = if adv == 0 { 10 } else { 0 }
+      let edge_pen = if center_dist == 4 { 10 } else { 0 }
+      (4 - center_dist) * 6 + adv_cap * 3 - back_pen - edge_pen
+    }
     Advisor => if pst_row == 8 && file == 4 { 15 } else { 5 }
     Elephant => if pst_row == 7 && file == 4 { 15 } else { 5 }
     King => if pst_row == 9 && file == 4 { 12 } else { 0 }
