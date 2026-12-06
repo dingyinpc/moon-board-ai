@@ -83,4 +83,16 @@ test "UCI supports go infinite with mid-search isready, stop, and stop_probe" {
   assert_false(q2)
   assert_true(seen_info.length() >= 1)
   assert_true(probe_out[probe_out.length() - 1].has_prefix("bestmove "))
+  // Immediate 0ms stop still returns a valid legal move (never 0000 when legal moves exist)
+  uci.set_stop_probe(fn() { true })
+  let (zero_out, _) = uci.handle_line("go infinite")
+  let zero_mv = zero_out[zero_out.length() - 1]
+  assert_true(zero_mv.has_prefix("bestmove "))
+  assert_not_eq(zero_mv, "bestmove 0000")
+  // Hash resizing & terminal (insufficient material / checkmate) boundary
+  uci.set_stop_probe(fn() { false })
+  assert_eq(uci.handle_line("setoption name Hash value 8").0.length(), 0)
+  ignore(uci.handle_line("position fen 4k3/8/8/8/8/8/8/4K3 w - - 0 1"))
+  let (term_out, _) = uci.handle_line("go depth 2")
+  assert_eq(term_out, ["bestmove 0000"])
 }

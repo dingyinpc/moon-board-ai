@@ -15,6 +15,8 @@ pub struct UciSession {
   mut game : @chess.ChessGame
   mut ab_engine : @alphabeta.AlphaBetaEngine
   mut default_depth : Int32
+  mut hash_mb : Int32
+  mut tt_pow2 : Int32
   mut engine_mode : String
   mut mcts_sims : Int32
   mut stop_probe : () -> Bool

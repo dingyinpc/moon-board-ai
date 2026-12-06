@@ -379,7 +379,7 @@ fn UcciSession::parse_go_limits(
         None => ()
       }
       i += 2
-    } else if (tok == "increment" || tok == "oppincrement") &&
+    } else if (tok == "increment" || tok == "oppincrement" || tok == "opptime") &&
       i + 1 < tokens.length() {
       match parse_nonneg_int(tokens[i + 1]) {
         Some(ms) => if tok == "increment" { inc_ms = ms }
@@ -414,9 +414,15 @@ fn UcciSession::parse_go_limits(
       -1
     }
     if budget >= 0 {
-      let (td, tn) = ucci_time_to_limits(budget)
-      depth = td
-      max_nodes = tn
+      if allow_unbounded_infinite {
+        // Worker host enforces real wall-clock deadline via SharedArrayBuffer stop_probe
+        depth = 10
+        max_nodes = 1200000
+      } else {
+        let (td, tn) = ucci_time_to_limits(budget)
+        depth = td
+        max_nodes = tn
+      }
     }
   }
   let top_k = if self.banned_moves.length() > 0 {
@@ -607,6 +613,13 @@ pub fn UcciSession::handle_line(
         false,
       )
     "isready" => (["readyok"], false)
+    "uccinewgame" => {
+      self.active_search = None
+      self.game = @xiangqi.XiangqiGame::initial()
+      self.ab_engine.clear_tt()
+      self.banned_moves = []
+      ([], false)
+    }
     "position" => {
       self.active_search = None
       (self.handle_position(tokens), false)

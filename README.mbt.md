@@ -49,17 +49,24 @@ test "readme: gomoku game session workflow" {
 }
 ```
 
-## 4. Drive Chess (UCI) & Xiangqi (UCCI) Engines
+## 4. Drive Chess (UCI April 2006 Core) & Xiangqi (UCCI 3.0 Core) with Mid-Search `stop`
 
 ```mbt check
 ///|
-test "readme: lightweight UCI and UCCI command handling" {
+test "readme: UCI and UCCI core commands including mid-search stop" {
   let uci = @board_ai.new_uci_session(default_depth=2)
   let (ready, _) = uci.handle_line("isready")
   assert_eq(ready, ["readyok"])
   ignore(uci.handle_line("position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
   let (go_out, _) = uci.handle_line("go depth 2")
   assert_eq(go_out[go_out.length() - 1], "bestmove d1d8")
+  // Mid-search stop during `go infinite`
+  ignore(uci.handle_line("position startpos moves e2e4 c7c5"))
+  ignore(uci.begin_line("go infinite"))
+  ignore(uci.step_search())
+  assert_eq(uci.handle_line("isready").0, ["readyok"])
+  let (stop_out, _) = uci.handle_line("stop")
+  assert_true(stop_out[stop_out.length() - 1].has_prefix("bestmove "))
   let ucci = @board_ai.new_ucci_session(default_depth=2)
   ignore(ucci.handle_line("position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1"))
   let (xq_out, _) = ucci.handle_line("go depth 2")

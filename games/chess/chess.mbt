@@ -250,6 +250,9 @@ pub fn ChessGame::format_move(
 /// Parses a UCI move string (case-insensitive, e.g. `"e2e4"`, `"e1g1"`, `"a7a8q"`)
 /// and validates legality in the current position.
 pub fn ChessGame::parse_move(self : ChessGame, text : String) -> @core.Action? {
+  if self.outcome().is_terminal() {
+    return None
+  }
   let clean = text.trim().to_owned().to_lower()
   for mv in self.pos.legal_moves() {
     if mv.to_uci() == clean {

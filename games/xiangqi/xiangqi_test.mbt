@@ -50,11 +50,13 @@ test "Xiangqi special rules: flying-general, stalemate loss, and perpetual check
   assert_false(trapped.in_check())
   assert_eq(trapped.outcome(), @core.GameOutcome::Win(@core.Side::First))
   // Perpetual check (`长将判负`): Red Rook repeatedly checks Black King along d/e files
+  // On the 8th ply (3rd occurrence of the initial position with 4 consecutive Red checks), Red loses.
   let pc = @xiangqi.XiangqiGame::from_fen("3k5/9/9/9/9/9/9/9/4R4/5K3 w - - 0 1").unwrap()
   let after_pc = play_xq_seq(pc, [
-    "e1d1", "d9e9", "d1e1", "e9d9", "e1d1", "d9e9", "d1e1", "e9d9", "e1d1",
+    "e1d1", "d9e9", "d1e1", "e9d9", "e1d1", "d9e9", "d1e1", "e9d9",
   ])
   assert_eq(after_pc.repetition_count(), 3)
   assert_eq(after_pc.long_check_loser(), Some(@core.Side::First))
   assert_eq(after_pc.outcome(), @core.GameOutcome::Win(@core.Side::Second))
+  assert_true(after_pc.parse_move("e1d1") is None)
 }

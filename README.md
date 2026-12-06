@@ -125,8 +125,16 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 
 | 协议 | 目标标准版本与定位 | 完整兼容并已验证的指令范围 | 明确未包含的可选扩展 |
 | :--- | :--- | :--- | :--- |
-| **UCI** | **Universal Chess Interface（April 2006 规范）核心对弈子集** | GUI→引擎：`uci`、`isready`（搜索期实时返回 `readyok`）、`setoption name Depth\|Engine\|Simulations\|Clear Hash ...`、`ucinewgame`、`position [startpos\|fen] [moves ...]`、`go [depth\|nodes\|movetime\|wtime\|btime\|winc\|binc\|movestogo\|infinite]`、**`stop`**（毫秒级中断并返回最佳着法）、`quit`、`d`<br>引擎→GUI：`id`、`option`、`uciok`、`readyok`、`info depth ... score [cp\|mate] nodes ... pv ...`、`info string ...`、`bestmove <move>` | `Ponder` 后台思考（引擎不声明 `option name Ponder`，`ponderhit` 安全空处理）、`searchmoves`、`mate`、`debug`、`register` |
-| **UCCI** | **Universal Chinese Chess Interface（UCCI 3.0 规范）核心对弈子集** | 界面→引擎：`ucci`、`isready`（搜索期实时返回 `readyok`）、`setoption <opt> [<val>]` / `clearhash` / `newgame`、`position [startpos\|fen] [moves ...]`、`banmoves <m1>...`、`go [depth\|nodes\|movetime\|time\|increment\|movestogo\|infinite]`、**`stop`**（毫秒级中断并返回最佳着法）、`quit`<br>引擎→界面：`id`、`option`、`ucciok`、`readyok`、`info depth ...`、`bestmove <move>` / `nobestmove`、`bye` | `ponder` / `ponderhit` 后台思考、本地开局库与加密哈希选项（`usebook`/`bookfiles`）、和棋指令（`probe`/`draw`） |
+| **UCI** | **Universal Chess Interface（April 2006 规范）核心对弈子集** | GUI→引擎：`uci`、`isready`（搜索期实时返回 `readyok`）、`setoption name Hash\|Clear Hash\|Depth\|Engine\|Simulations ...`、`ucinewgame`、`position [startpos\|fen] [moves ...]`、`go [depth\|nodes\|movetime\|wtime\|btime\|winc\|binc\|movestogo\|infinite]`（`movetime`/时钟通过 Worker 真实墙钟定时器强制截止）、**`stop`**（毫秒级中断并返回合法着法，0ms 极速中断亦保证不返回 `0000`）、`quit`（进行中的搜索立即中止退出）、`d`<br>引擎→GUI：`id`、`option`、`uciok`、`readyok`、`info depth ... score [cp\|mate] nodes ... pv ...`、`info string ...`、`bestmove <move>`（终局返回 `bestmove 0000`） | `Ponder` 后台思考（引擎不声明 `option name Ponder`，`ponderhit` 安全空处理）、`searchmoves`、`mate`、`debug`、`register` |
+| **UCCI** | **Universal Chinese Chess Interface（UCCI 3.0 规范）核心对弈子集** | 界面→引擎：`ucci`、`isready`（搜索期实时返回 `readyok`）、`setoption <opt> [<val>]` / `clearhash` / `newgame`、`uccinewgame`、`position [startpos\|fen] [moves ...]`（同时兼容红方 `w` 与 `r` FEN 标记）、`banmoves <m1>...`、`go [depth\|nodes\|movetime\|time\|opptime\|increment\|oppincrement\|movestogo\|infinite]`（带真实墙钟定时器）、**`stop`**（毫秒级中断并返回最佳着法）、`quit`<br>引擎→界面：`id`、`option`、`ucciok`、`readyok`、`info depth ...`、`bestmove <move>` / `nobestmove`（终局或全部合法着法被禁时返回 `nobestmove`）、`bye` | `ponder` / `ponderhit` 后台思考、本地开局库与加密哈希选项（`usebook`/`bookfiles`）、和棋指令（`probe`/`draw`） |
+
+### 三大棋类规则裁决边界说明
+
+| 棋类 | 已完整实现的规则与裁决 | 明确界定的范围说明 |
+| :--- | :--- | :--- |
+| **国际象棋（`games/chess/`）** | 完整走法生成（含王车易位、吃过路兵、升变）、将杀、逼和、50 步自然限着（`halfmove_clock >= 100`）、三次重复和棋、基础子力不足和棋（`K vs K`、`K+N/B vs K`、同色格 `K+B vs K+B`）、终局走法拦截 | 不另行区分 75 步 / 五次重复强制和棋变体，也不包含超出上述标准子力组合的复杂死局（help-mate 不可达）静态证明 |
+| **中国象棋（`games/xiangqi/`）** | 完整走法生成、将帅照面、将杀与困毙判负、60 回合（120 半回合）无吃子自然限着和棋、三次重复和棋、单方连续将杀的**长将判负**、中英文记谱双向解析、终局走法拦截 | 复杂亚规长捉 / 一将一捉（perpetual chase）不在引擎内部规则层裁决，遵循 UCCI 3.0 惯例交由外部裁判 / GUI 通过 `banmoves` 下发禁着处理 |
+| **五子棋（`games/gomoku/`）** | `5×5 ~ 15×15` 可配置棋盘（常用 `9×9` / `15×15`）、增量 Zobrist 哈希、**无禁手自由五子棋（Freestyle Gomoku，五连及以上判胜）**、满盘和棋 | 明确不实现连珠（Renju）黑棋三三/四四/长连禁手规则 |
 
 ### 搜索中途停止（`go infinite` + `isready` + `stop`）实测交互案例
 
@@ -141,6 +149,7 @@ id author dingyinpc
 option name Depth type spin default 3 min 1 max 12
 option name Engine type combo default alphabeta var alphabeta var mcts var greedy var random
 option name Simulations type spin default 300 min 10 max 20000
+option name Hash type spin default 2 min 1 max 64
 option name Clear Hash type button
 uciok
 > isready

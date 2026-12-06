@@ -6,6 +6,8 @@ pub struct UciSession {
   mut game : @chess.ChessGame
   mut ab_engine : @alphabeta.AlphaBetaEngine
   mut default_depth : Int32
+  mut hash_mb : Int32
+  mut tt_pow2 : Int32
   mut engine_mode : String // "alphabeta" | "mcts" | "greedy" | "random"
   mut mcts_sims : Int32
   mut stop_probe : () -> Bool
@@ -13,6 +15,25 @@ pub struct UciSession {
   mut info_sink : (String) -> Unit
   mut has_info_sink : Bool
   mut active_search : @alphabeta.IncrementalSearch[@chess.ChessGame]?
+}
+
+///|
+fn hash_mb_to_pow2(mb : Int32) -> Int32 {
+  if mb <= 1 {
+    14
+  } else if mb <= 2 {
+    15
+  } else if mb <= 4 {
+    16
+  } else if mb <= 8 {
+    17
+  } else if mb <= 16 {
+    18
+  } else if mb <= 32 {
+    19
+  } else {
+    20
+  }
 }
 
 ///|
@@ -27,6 +48,8 @@ pub fn UciSession::new(
       config=@alphabeta.AlphaBetaConfig::new(max_depth=d, top_k=1),
     ),
     default_depth: d,
+    hash_mb: 2,
+    tt_pow2: 15,
     engine_mode: "alphabeta",
     mcts_sims: if mcts_sims < 10 {
       10
@@ -215,10 +238,30 @@ fn UciSession::handle_setoption(
         if d >= 1 && d <= 12 {
           self.default_depth = d
           self.ab_engine = @alphabeta.AlphaBetaEngine::new(
-            config=@alphabeta.AlphaBetaConfig::new(max_depth=d, top_k=1),
+            config=@alphabeta.AlphaBetaConfig::new(
+              max_depth=d,
+              tt_size_pow2=self.tt_pow2,
+              top_k=1,
+            ),
           )
         }
       None => return ["info string invalid depth value"]
+    }
+  } else if opt_name == "hash" {
+    match parse_nonneg_int(opt_val) {
+      Some(mb) =>
+        if mb >= 1 && mb <= 64 {
+          self.hash_mb = mb
+          self.tt_pow2 = hash_mb_to_pow2(mb)
+          self.ab_engine = @alphabeta.AlphaBetaEngine::new(
+            config=@alphabeta.AlphaBetaConfig::new(
+              max_depth=self.default_depth,
+              tt_size_pow2=self.tt_pow2,
+              top_k=1,
+            ),
+          )
+        }
+      None => return ["info string invalid hash value"]
     }
   } else if opt_name == "engine" {
     if opt_val == "alphabeta" ||
@@ -366,9 +409,15 @@ fn UciSession::parse_go_limits(
       -1
     }
     if budget_ms >= 0 {
-      let (td, tn) = time_budget_to_search_limits(budget_ms)
-      depth = td
-      max_nodes = tn
+      if allow_unbounded_infinite {
+        // Worker host enforces real wall-clock deadline via SharedArrayBuffer stop_probe
+        depth = 12
+        max_nodes = 1500000
+      } else {
+        let (td, tn) = time_budget_to_search_limits(budget_ms)
+        depth = td
+        max_nodes = tn
+      }
     }
   }
   (depth, max_nodes, sims, is_infinite)
@@ -424,6 +473,7 @@ fn UciSession::handle_go(
         config=@alphabeta.AlphaBetaConfig::new(
           max_depth=depth,
           max_nodes~,
+          tt_size_pow2=self.tt_pow2,
           top_k=1,
         ),
       )
@@ -537,6 +587,7 @@ pub fn UciSession::handle_line(
           "option name Depth type spin default \{self.default_depth} min 1 max 12",
           "option name Engine type combo default alphabeta var alphabeta var mcts var greedy var random",
           "option name Simulations type spin default \{self.mcts_sims} min 10 max 20000",
+          "option name Hash type spin default \{self.hash_mb} min 1 max 64",
           "option name Clear Hash type button",
           "uciok",
         ],

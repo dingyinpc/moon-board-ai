@@ -323,6 +323,9 @@ pub fn XiangqiGame::parse_move(
   self : XiangqiGame,
   text : String,
 ) -> @core.Action? {
+  if self.outcome().is_terminal() {
+    return None
+  }
   let trimmed = text.trim().to_owned()
   match self.board.move_from_iccs(trimmed.to_lower()) {
     Ok(mv) => return Some(encode_xiangqi_move(mv))

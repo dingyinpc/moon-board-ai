@@ -71,4 +71,23 @@ test "UCCI supports go infinite with mid-search isready, stop, and stop_probe" {
   assert_false(q2)
   assert_true(seen_info.length() >= 1)
   assert_true(probe_out[probe_out.length() - 1].has_prefix("bestmove "))
+  // Immediate 0ms stop still returns a valid legal move
+  ucci.set_stop_probe(fn() { true })
+  let (zero_out, _) = ucci.handle_line("go infinite")
+  let zero_mv = zero_out[zero_out.length() - 1]
+  assert_true(zero_mv.has_prefix("bestmove "))
+  assert_not_eq(zero_mv, "nobestmove")
+  // UCCI `r` side-to-move FEN + `uccinewgame` + terminal `nobestmove`
+  ucci.set_stop_probe(fn() { false })
+  assert_eq(
+    ucci.handle_line(
+      "position fen rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR r - - 0 1",
+    ).0.length(),
+    0,
+  )
+  assert_eq(ucci.handle_line("uccinewgame").0.length(), 0)
+  // Checkmate position (Black King in checkmate by Red Rooks) -> nobestmove
+  ignore(ucci.handle_line("position fen 3kR4/4R4/9/9/9/9/9/9/9/4K4 b - - 0 1"))
+  let (term_out, _) = ucci.handle_line("go depth 2")
+  assert_eq(term_out, ["nobestmove"])
 }
