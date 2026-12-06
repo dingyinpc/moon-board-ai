@@ -9,6 +9,8 @@ import {
 // Values
 pub fn[G : @core.BoardGame] search(G, config? : MctsConfig) -> @core.SearchResult
 
+pub fn[G : @core.BoardGame] search_interruptible(G, () -> Bool, config? : MctsConfig) -> @core.SearchResult
+
 // Errors
 
 // Types and methods

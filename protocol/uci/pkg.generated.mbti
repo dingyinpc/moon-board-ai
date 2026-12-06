@@ -17,10 +17,21 @@ pub struct UciSession {
   mut default_depth : Int32
   mut engine_mode : String
   mut mcts_sims : Int32
+  mut stop_probe : () -> Bool
+  mut has_stop_probe : Bool
+  mut info_sink : (String) -> Unit
+  mut has_info_sink : Bool
+  mut active_search : @alphabeta.IncrementalSearch[@chess.ChessGame]?
 }
+pub fn UciSession::begin_line(Self, String) -> (Array[String], Bool)
 pub fn UciSession::current_fen(Self) -> String
 pub fn UciSession::handle_line(Self, String) -> (Array[String], Bool)
+pub fn UciSession::is_searching(Self) -> Bool
 pub fn UciSession::new(default_depth? : Int32, mcts_sims? : Int32) -> Self
+pub fn UciSession::set_info_sink(Self, (String) -> Unit) -> Unit
+pub fn UciSession::set_stop_probe(Self, () -> Bool) -> Unit
+pub fn UciSession::step_search(Self) -> (Array[String], Bool)
+pub fn UciSession::stop_search(Self) -> Array[String]
 
 // Type aliases
 

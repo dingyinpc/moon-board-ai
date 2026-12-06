@@ -32,6 +32,37 @@ pub struct AlphaBetaEngine {
 pub fn AlphaBetaEngine::clear_tt(Self) -> Unit
 pub fn AlphaBetaEngine::new(config? : AlphaBetaConfig) -> Self
 pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search(Self, G) -> @core.SearchResult
+pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search_interruptible(Self, G, () -> Bool, on_depth? : (@core.SearchResult) -> Unit) -> @core.SearchResult
+pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(Self, G, stop_probe? : () -> Bool) -> IncrementalSearch[G]
+
+pub struct IncrementalSearch[G] {
+  engine : AlphaBetaEngine
+  game : G
+  ctx : SearchCtx
+  ordered_root : Array[@core.Action]
+  top_k : Int32
+  mut next_depth : Int32
+  mut completed_depth : Int32
+  mut last_best_action : @core.Action
+  mut last_best_score : Int32
+  mut last_top : Array[(@core.Action, Int32)]
+  mut finished : Bool
+}
+pub fn[G : @core.BoardGame] IncrementalSearch::current_result(Self[G]) -> @core.SearchResult
+pub fn[G] IncrementalSearch::is_done(Self[G]) -> Bool
+pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(Self[G]) -> Bool
+pub fn[G : @core.BoardGame] IncrementalSearch::stop(Self[G]) -> @core.SearchResult
+
+pub struct SearchCtx {
+  tt : @tt.TranspositionTable
+  config : AlphaBetaConfig
+  mut nodes : Int32
+  mut qnodes : Int32
+  mut aborted : Bool
+  stop_probe : () -> Bool
+  killer1 : FixedArray[Int32]
+  killer2 : FixedArray[Int32]
+}
 
 // Type aliases
 

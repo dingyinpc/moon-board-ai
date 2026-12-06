@@ -18,10 +18,21 @@ pub struct UcciSession {
   mut engine_mode : String
   mut mcts_sims : Int32
   mut banned_moves : Array[String]
+  mut stop_probe : () -> Bool
+  mut has_stop_probe : Bool
+  mut info_sink : (String) -> Unit
+  mut has_info_sink : Bool
+  mut active_search : @alphabeta.IncrementalSearch[@xiangqi.XiangqiGame]?
 }
+pub fn UcciSession::begin_line(Self, String) -> (Array[String], Bool)
 pub fn UcciSession::current_fen(Self) -> String
 pub fn UcciSession::handle_line(Self, String) -> (Array[String], Bool)
+pub fn UcciSession::is_searching(Self) -> Bool
 pub fn UcciSession::new(default_depth? : Int32, mcts_sims? : Int32) -> Self
+pub fn UcciSession::set_info_sink(Self, (String) -> Unit) -> Unit
+pub fn UcciSession::set_stop_probe(Self, () -> Bool) -> Unit
+pub fn UcciSession::step_search(Self) -> (Array[String], Bool)
+pub fn UcciSession::stop_search(Self) -> Array[String]
 
 // Type aliases
 

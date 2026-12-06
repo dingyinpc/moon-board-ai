@@ -125,11 +125,39 @@ fn serialize_referee_state(
 }
 
 ///|
+/// Registers a cooperative stop probe checked inside search loops (used by worker threads).
+#export_name("uci_set_stop_probe")
+pub fn uci_set_stop_probe(probe : () -> Bool) -> Unit {
+  uci_state.val.set_stop_probe(probe)
+}
+
+///|
+/// Registers a live depth-progress info callback for streaming UCI `info` lines.
+#export_name("uci_set_info_sink")
+pub fn uci_set_info_sink(sink : (String) -> Unit) -> Unit {
+  uci_state.val.set_info_sink(sink)
+}
+
+///|
 /// Processes one UCI protocol line and returns JSON `{"lines":[...],"quit":bool}`.
 #export_name("uci_handle_line")
 pub fn uci_handle_line(line : String) -> String {
   let (lines, should_quit) = uci_state.val.handle_line(line)
   encode_reply(lines, should_quit)
+}
+
+///|
+/// Registers a cooperative stop probe checked inside Xiangqi UCCI search loops.
+#export_name("ucci_set_stop_probe")
+pub fn ucci_set_stop_probe(probe : () -> Bool) -> Unit {
+  ucci_state.val.set_stop_probe(probe)
+}
+
+///|
+/// Registers a live depth-progress info callback for streaming UCCI `info` lines.
+#export_name("ucci_set_info_sink")
+pub fn ucci_set_info_sink(sink : (String) -> Unit) -> Unit {
+  ucci_state.val.set_info_sink(sink)
 }
 
 ///|

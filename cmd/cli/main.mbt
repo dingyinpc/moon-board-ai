@@ -158,42 +158,80 @@ fn run_xfen_analyzer(fen : String, depth : Int32) -> Unit {
 
 ///|
 fn run_uci_demo() -> Unit {
-  println("moon-board-ai | Lightweight UCI Protocol Transcript\n")
+  println("moon-board-ai | UCI (April 2006 Core) Protocol Transcript\n")
   let uci = @board_ai.new_uci_session(default_depth=2)
   let script = [
     "uci", "isready", "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "go depth 2",
-    "position startpos moves e2e4 e7e5 g1f3", "go depth 2", "quit",
   ]
   for cmd in script {
     println("> \{cmd}")
-    let (lines, should_quit) = uci.handle_line(cmd)
+    let (lines, _) = uci.handle_line(cmd)
     for out in lines {
       println("< \{out}")
     }
-    if should_quit {
-      break
-    }
   }
+  println("> position startpos moves e2e4 c7c5")
+  ignore(uci.handle_line("position startpos moves e2e4 c7c5"))
+  println("> go infinite")
+  ignore(uci.begin_line("go infinite"))
+  let (d1, _) = uci.step_search()
+  for out in d1 {
+    println("< \{out}")
+  }
+  let (d2, _) = uci.step_search()
+  for out in d2 {
+    println("< \{out}")
+  }
+  println("> isready")
+  for out in uci.handle_line("isready").0 {
+    println("< \{out}")
+  }
+  println("> stop")
+  for out in uci.handle_line("stop").0 {
+    println("< \{out}")
+  }
+  println("> quit")
+  ignore(uci.handle_line("quit"))
   println("")
 }
 
 ///|
 fn run_ucci_demo() -> Unit {
-  println("moon-board-ai | Lightweight UCCI Protocol Transcript\n")
+  println("moon-board-ai | UCCI (v3.0 Core) Protocol Transcript\n")
   let ucci = @board_ai.new_ucci_session(default_depth=2)
   let script = [
     "ucci", "isready", "position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1", "go depth 2",
-    "position startpos moves h2e2 h9g7", "go depth 2", "quit",
   ]
   for cmd in script {
     println("> \{cmd}")
-    let (lines, should_quit) = ucci.handle_line(cmd)
+    let (lines, _) = ucci.handle_line(cmd)
     for out in lines {
       println("< \{out}")
     }
-    if should_quit {
-      break
-    }
+  }
+  println("> position startpos moves h2e2 h9g7")
+  ignore(ucci.handle_line("position startpos moves h2e2 h9g7"))
+  println("> go infinite")
+  ignore(ucci.begin_line("go infinite"))
+  let (d1, _) = ucci.step_search()
+  for out in d1 {
+    println("< \{out}")
+  }
+  let (d2, _) = ucci.step_search()
+  for out in d2 {
+    println("< \{out}")
+  }
+  println("> isready")
+  for out in ucci.handle_line("isready").0 {
+    println("< \{out}")
+  }
+  println("> stop")
+  for out in ucci.handle_line("stop").0 {
+    println("< \{out}")
+  }
+  println("> quit")
+  for out in ucci.handle_line("quit").0 {
+    println("< \{out}")
   }
   println("")
 }

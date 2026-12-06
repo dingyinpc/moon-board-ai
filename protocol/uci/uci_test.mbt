@@ -37,9 +37,50 @@ test "UCI position startpos moves, movetime/wtime clocks, stop, and mode switchi
   let (stop_lines, should_quit) = uci.handle_line("stop")
   assert_eq(stop_lines.length(), 0)
   assert_false(should_quit)
+  ignore(uci.handle_line("setoption name Clear Hash"))
   let (opt_err, _) = uci.handle_line("setoption name Engine value greedy")
   assert_eq(opt_err.length(), 0)
   let (go_lines, _) = uci.handle_line("go")
   assert_eq(go_lines.length(), 2)
   assert_true(go_lines[1].has_prefix("bestmove "))
+}
+
+///|
+test "UCI supports go infinite with mid-search isready, stop, and stop_probe" {
+  let uci = @uci.UciSession::new(default_depth=3)
+  ignore(
+    uci.handle_line("position fen 3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1"),
+  )
+  let (start_out, q0) = uci.begin_line("go infinite")
+  assert_false(q0)
+  assert_eq(start_out.length(), 0)
+  assert_true(uci.is_searching())
+  // Step depth 1 -> should report depth 1 without finishing infinite search
+  let (d1_out, done1) = uci.step_search()
+  assert_false(done1)
+  assert_eq(d1_out.length(), 1)
+  assert_true(d1_out[0].has_prefix("info depth 1 "))
+  // Engine responds to isready immediately while still searching
+  let (ready_mid, q_mid) = uci.handle_line("isready")
+  assert_false(q_mid)
+  assert_eq(ready_mid, ["readyok"])
+  // Sending stop mid-search immediately stops and emits final info + bestmove
+  let (stop_out, q1) = uci.handle_line("stop")
+  assert_false(q1)
+  assert_false(uci.is_searching())
+  assert_eq(stop_out.length(), 2)
+  assert_true(stop_out[stop_out.length() - 1].has_prefix("bestmove "))
+  // Callback stop_probe interrupts go infinite cleanly from inside search
+  let ticks = Ref(0)
+  let seen_info : Array[String] = []
+  uci.set_info_sink(fn(line) { seen_info.push(line) })
+  uci.set_stop_probe(fn() {
+    ticks.val += 1
+    ticks.val >= 4
+  })
+  ignore(uci.handle_line("position startpos"))
+  let (probe_out, q2) = uci.handle_line("go infinite")
+  assert_false(q2)
+  assert_true(seen_info.length() >= 1)
+  assert_true(probe_out[probe_out.length() - 1].has_prefix("bestmove "))
 }

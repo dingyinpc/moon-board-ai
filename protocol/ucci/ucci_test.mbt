@@ -38,4 +38,37 @@ test "UCCI banmoves, go time, stop, and startpos moves replay" {
   let (stop_out, quit_flag) = ucci.handle_line("stop")
   assert_eq(stop_out.length(), 0)
   assert_false(quit_flag)
+  ignore(ucci.handle_line("setoption clearhash"))
+}
+
+///|
+test "UCCI supports go infinite with mid-search isready, stop, and stop_probe" {
+  let ucci = @ucci.UcciSession::new(default_depth=3)
+  ignore(ucci.handle_line("position startpos"))
+  let (start_out, q0) = ucci.begin_line("go infinite")
+  assert_false(q0)
+  assert_eq(start_out.length(), 0)
+  assert_true(ucci.is_searching())
+  let (d1_out, done1) = ucci.step_search()
+  assert_false(done1)
+  assert_eq(d1_out.length(), 1)
+  assert_true(d1_out[0].has_prefix("info depth 1 "))
+  let (ready_mid, _) = ucci.handle_line("isready")
+  assert_eq(ready_mid, ["readyok"])
+  let (stop_out, q1) = ucci.handle_line("stop")
+  assert_false(q1)
+  assert_false(ucci.is_searching())
+  assert_eq(stop_out.length(), 2)
+  assert_true(stop_out[stop_out.length() - 1].has_prefix("bestmove "))
+  let ticks = Ref(0)
+  let seen_info : Array[String] = []
+  ucci.set_info_sink(fn(line) { seen_info.push(line) })
+  ucci.set_stop_probe(fn() {
+    ticks.val += 1
+    ticks.val >= 4
+  })
+  let (probe_out, q2) = ucci.handle_line("go infinite")
+  assert_false(q2)
+  assert_true(seen_info.length() >= 1)
+  assert_true(probe_out[probe_out.length() - 1].has_prefix("bestmove "))
 }

@@ -8,7 +8,15 @@ pub fn referee_step(String) -> String
 
 pub fn ucci_handle_line(String) -> String
 
+pub fn ucci_set_info_sink((String) -> Unit) -> Unit
+
+pub fn ucci_set_stop_probe(() -> Bool) -> Unit
+
 pub fn uci_handle_line(String) -> String
+
+pub fn uci_set_info_sink((String) -> Unit) -> Unit
+
+pub fn uci_set_stop_probe(() -> Bool) -> Unit
 
 // Errors
 

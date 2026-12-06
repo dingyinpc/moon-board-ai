@@ -189,9 +189,11 @@ fn[G : @core.BoardGame] format_pv(
 }
 
 ///|
-/// Runs deterministic UCT Monte Carlo Tree Search on any `@core.BoardGame`.
-pub fn[G : @core.BoardGame] search(
+/// Runs interruptible deterministic UCT Monte Carlo Tree Search, halting cleanly
+/// when `stop_probe()` returns `true` and returning the highest-visit candidate so far.
+pub fn[G : @core.BoardGame] search_interruptible(
   game : G,
+  stop_probe : () -> Bool,
   config~ : MctsConfig = MctsConfig::default(),
 ) -> @core.SearchResult {
   if @core.BoardGame::outcome(game).is_terminal() {
@@ -206,7 +208,12 @@ pub fn[G : @core.BoardGame] search(
   let nodes : Array[MctsNode[G]] = [
     MctsNode::new(game, -1, @core.Action::none(), root_side.opposite()),
   ]
-  for _ in 0..<config.simulations {
+  let mut sims_done = 0
+  for sim in 0..<config.simulations {
+    if (sim & 31) == 0 && stop_probe() {
+      break
+    }
+    sims_done += 1
     // 1. Selection
     let mut node_idx = 0
     while nodes[node_idx].untried.length() == 0 &&
@@ -258,7 +265,7 @@ pub fn[G : @core.BoardGame] search(
         tt_hits: 0,
         tt_cutoffs: 0,
         completed_depth: 0,
-        simulations: config.simulations,
+        simulations: sims_done,
       },
     }
   }
@@ -332,7 +339,16 @@ pub fn[G : @core.BoardGame] search(
       tt_hits: 0,
       tt_cutoffs: 0,
       completed_depth: pv.length(),
-      simulations: config.simulations,
+      simulations: sims_done,
     },
   }
+}
+
+///|
+/// Runs deterministic UCT Monte Carlo Tree Search on any `@core.BoardGame`.
+pub fn[G : @core.BoardGame] search(
+  game : G,
+  config~ : MctsConfig = MctsConfig::default(),
+) -> @core.SearchResult {
+  search_interruptible(game, fn() { false }, config~)
 }
