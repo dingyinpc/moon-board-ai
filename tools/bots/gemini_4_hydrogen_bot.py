@@ -16,7 +16,7 @@ moon-board-ai | Gemini 4 Hydrogen 旗舰三棋博弈引擎 (MIT License)
 
 双接口兼容：
   - `choose_move(state: dict) -> dict`：一键/拖入浏览器工坊可视化逐步对弈
-  - 标准 UCI / UCCI 协议 CLI：直接接入 `tools/ai_duel.py` 进行模型间对抗基准测试
+  - UCI / UCCI 协议 CLI：直接接入 `tools/ai_duel.py` 进行模型间对抗基准测试
 """
 
 from __future__ import annotations

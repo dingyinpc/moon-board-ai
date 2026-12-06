@@ -7,18 +7,18 @@ moon-board-ai | Gemini 4 Neon 旗舰三棋博弈引擎 (MIT License)
      - 完整规则生成（含易位、吃过路兵、升变、将军合法性校验）
      - 开局定式库 + 迭代加深 Negamax Alpha-Beta + 静态搜索 (Quiescence Search)
      - 置换表 (TT) + MVV-LVA 吃子排序 + Killer 杀手启发 + 空着裁剪 (Null-Move Pruning)
-     - 中残局平滑插值位置表 (Tapered PST) + 双象加分 + 通路兵 + 开放线车 + 王翼兵盾 + 避免长将/重复
+     - 中残局平滑插值参数化几何评估 + 双象加分 + 通路兵 + 开放线车 + 王翼兵盾 + 避免长将/重复
   2. 中国象棋 (Xiangqi)：
      - 完整 9×10 规则（含蹩马腿、塞象眼、炮架、九宫、过河兵与将帅照面检测）
      - 经典开局库（中炮、屏风马、飞相、仙人指路）+ 迭代加深 Alpha-Beta + 静态吃子搜索 + 置换表
-     - 9×10 子力位置表 + 过河兵激增评估 + 肋道车与中炮牵制加分
+     - 9×10 几何参数化位置评估 + 过河兵激增评估 + 肋道车与中炮牵制加分
   3. 五子棋 (Gomoku)：
      - 瞬时战术反射（必胜连五 / 急防冲四活四 / 冲四活三与双活三绝杀识别）
      - 局部邻域候选剪枝 + 四方向精确棋型评估 + 迭代加深 Alpha-Beta 攻防博弈搜索
 
 接口兼容：
   - 函数式接口 `choose_move(state: dict) -> dict`（拖入或一键导入浏览器工坊，实时展示思考主变与评分）
-  - 标准 UCI / UCCI 协议 CLI（可直接用于 `tools/ai_duel.py` 跨模型/跨引擎对抗赛）
+  - UCI / UCCI 协议 CLI（可直接用于 `tools/ai_duel.py` 跨模型/跨引擎对抗赛）
 """
 
 from __future__ import annotations
@@ -168,7 +168,7 @@ QUEEN_RAYS = _ray_table(QUEEN_DIRS)
 
 
 class ChessEngine:
-  """High-strength pure-Python Chess engine with TT, Quiescence, NMP & Tapered PST."""
+  """High-strength pure-Python Chess engine with TT, Quiescence, NMP & geometric eval."""
 
   def __init__(self) -> None:
     self.tt: Dict[Tuple, Tuple[int, int, int, Optional[Tuple[int, int, str]]]] = {}
