@@ -125,4 +125,14 @@ test "UCCI searchmoves, root banmoves, probe/pophash, hashsize, ponder, draw, an
     dbg_out.length() == 2 && dbg_out[0].has_prefix("info string debug:"),
   )
   ignore(ucci.handle_line("debug off"))
+  // UCCI 3.0 `go depth infinite` syntax must enter active incremental search until `stop`
+  ignore(ucci.handle_line("position startpos moves h2e2 h9g7"))
+  let (inf_start, _) = ucci.begin_line("go depth infinite")
+  assert_eq(inf_start, [])
+  assert_true(ucci.is_searching())
+  let (_, done1) = ucci.step_search()
+  assert_true(!done1)
+  let (inf_stop, _) = ucci.handle_line("stop")
+  assert_true(inf_stop[inf_stop.length() - 1].has_prefix("bestmove "))
+  assert_true(!ucci.is_searching())
 }

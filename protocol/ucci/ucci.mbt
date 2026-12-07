@@ -509,13 +509,17 @@ fn UcciSession::parse_go_params(
         i += 1
       }
     } else if tok == "depth" && i + 1 < tokens.length() {
-      match parse_nonneg_int(tokens[i + 1]) {
-        Some(d) =>
-          if d >= 1 {
-            depth = d
-            explicit_depth = true
-          }
-        None => ()
+      if tokens[i + 1] == "infinite" {
+        is_infinite = true
+      } else {
+        match parse_nonneg_int(tokens[i + 1]) {
+          Some(d) =>
+            if d >= 1 {
+              depth = d
+              explicit_depth = true
+            }
+          None => ()
+        }
       }
       i += 2
     } else if tok == "nodes" && i + 1 < tokens.length() {

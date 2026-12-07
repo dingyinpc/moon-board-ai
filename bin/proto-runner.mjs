@@ -76,7 +76,11 @@ function parseGoHostTiming(mode, tokens, isFirstToMove, ucciUseMillisec) {
         i++;
       }
     } else if ((tok === "depth" || tok === "nodes" || tok === "mate") && i + 1 < tokens.length) {
-      explicitDepthOrNodesOrMate = true;
+      if (tok === "depth" && tokens[i + 1] === "infinite") {
+        isInfinite = true;
+      } else {
+        explicitDepthOrNodesOrMate = true;
+      }
       i++;
     } else if (tok === "movetime" && i + 1 < tokens.length) {
       movetime = parseIntSafe(tokens[++i]);
