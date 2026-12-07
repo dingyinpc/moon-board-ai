@@ -96,3 +96,45 @@ test "UCI supports go infinite with mid-search isready, stop, and stop_probe" {
   let (term_out, _) = uci.handle_line("go depth 2")
   assert_eq(term_out, ["bestmove 0000"])
 }
+
+///|
+test "UCI searchmoves restricts root moves without polluting TT, plus mate/MultiPV/Ponder/debug/register" {
+  let uci = @uci.UciSession::new(default_depth=2)
+  // Back-rank mate position where unrestricted best move is d1d8#
+  ignore(uci.handle_line("position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
+  // Restrict root search strictly to {d1d7, g1f1} -> MUST NOT play d1d8!
+  let (sm_out, _) = uci.handle_line("go depth 2 searchmoves d1d7 g1f1")
+  let sm_bm = sm_out[sm_out.length() - 1]
+  assert_true(sm_bm == "bestmove d1d7" || sm_bm == "bestmove g1f1")
+  // Subsequent unrestricted search on the SAME position MUST still find d1d8# (no TT pollution!)
+  let (full_out, _) = uci.handle_line("go depth 2")
+  assert_eq(full_out[full_out.length() - 1], "bestmove d1d8")
+  // All-illegal searchmoves -> bestmove 0000
+  let (bad_sm, _) = uci.handle_line("go depth 2 searchmoves a1a8 h1h8")
+  assert_eq(bad_sm, ["bestmove 0000"])
+  // `go mate 2` solves forced Mate-in-2
+  ignore(
+    uci.handle_line("position fen 3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1"),
+  )
+  let (mate_out, _) = uci.handle_line("go mate 2")
+  assert_true(mate_out[0].contains("score mate 2"))
+  assert_eq(mate_out[mate_out.length() - 1], "bestmove e2e8")
+  // MultiPV=2 + Ponder=true + debug + register
+  ignore(uci.handle_line("position startpos"))
+  ignore(uci.handle_line("setoption name MultiPV value 2"))
+  ignore(uci.handle_line("setoption name Ponder value true"))
+  let (mpv_out, _) = uci.handle_line("go depth 2 searchmoves e2e4 d2d4 g1f3")
+  assert_true(mpv_out.length() >= 3)
+  assert_true(mpv_out[0].contains("multipv 1"))
+  assert_true(mpv_out[1].contains("multipv 2"))
+  let mpv_bm = mpv_out[mpv_out.length() - 1]
+  assert_true(mpv_bm.has_prefix("bestmove "))
+  assert_true(mpv_bm.contains(" ponder "))
+  assert_eq(uci.handle_line("register later").0, ["registration ok"])
+  ignore(uci.handle_line("debug on"))
+  let (dbg_ready, _) = uci.handle_line("isready")
+  assert_true(
+    dbg_ready.length() == 2 && dbg_ready[0].has_prefix("info string debug:"),
+  )
+  ignore(uci.handle_line("debug off"))
+}

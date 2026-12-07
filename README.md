@@ -22,8 +22,8 @@
 - **`arena/`**：多算法自动互打竞技场，支持自动交换先后手、全循环赛（Round-Robin）、先手胜率统计、平均每步节点数、Elo 差估算以及 Markdown / JSON 报表一键导出。
 
 ### 3. 三大棋类 + UCI / UCCI 协议 + 浏览器可视化对战台
-- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、中残局平滑插值参数化几何评估、双象加分、MVV-LVA 与静态搜索，支持标准 **FEN** 导入导出与 **UCI（April 2006 核心标准子集，支持异步 `go infinite` / `stop`）**。
-- **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）与困毙判负**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何位置评估与 **UCCI（v3.0 核心标准子集，支持 `banmoves` 与异步 `go infinite` / `stop`）**。
+- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、中残局平滑插值参数化几何评估、双象加分、MVV-LVA 与静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
+- **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）与困毙判负**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何位置评估与 **完整 UCCI（v3.0）必需交互协议**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec` 与异步 `go infinite` / `stop`）。
 - **五子棋（`games/gomoku/`，纯自研）**：支持 `9×9 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估（连五/活四/冲四/活三/眠三/活二）与急所排序。
 - **浏览器可视化 Python 对弈工坊（`bridge/web/` + `web/` + `tools/web_studio.py`）**：利用 MoonBit `foreign_library` 编译为单文件 ES Module，零前端构建依赖即可在浏览器内切换三款棋；支持**一键导入内置 Python 示例脚本或直接拖入任意 `.py` 脚本**（自动识别 `def choose_move(state)` 与 UCI/UCCI 协议），实现**人机一步步对弈**与 **MoonBit vs Python 实时可视化步进观战**，同步展示评估条、PV 主变、Top-K 候选评分与每步真实脚本通信日志，页面下方附带残局实验室与自定义 FEN 加载。
 
@@ -46,8 +46,8 @@ moon-board-ai/
 │   ├── chess/          # 国际象棋适配、FIDE 和棋裁决、参数化几何评估与战术测试
 │   └── xiangqi/        # 中国象棋适配、增量 Zobrist、长将判负、几何评估与战术测试
 ├── protocol/
-│   ├── uci/            # 国际象棋 UCI (April 2006 核心子集，支持增量与中途 stop)
-│   └── ucci/           # 中国象棋 UCCI (3.0 核心子集，支持 banmoves 与中途 stop)
+│   ├── uci/            # 国际象棋完整 UCI (April 2006) 协议（含 searchmoves/MultiPV/Ponder/mate/stop）
+│   └── ucci/           # 中国象棋完整 UCCI (v3.0) 协议（含 banmoves/searchmoves/probe/draw/ponder/stop）
 ├── bridge/web/         # MoonBit foreign_library JS/ESM 桥接层
 ├── bridge/stdio/       # MoonBit stdin/stdout 协议与外部裁判桥接层
 ├── bin/                # 实时 UCI/UCCI 启动脚本与规则裁判进程
@@ -111,22 +111,22 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 # 编译 MoonBit 桥接模块（同时产出 web/engine.js 与 bridge/stdio）
 .\web\build.ps1
 
-# 直接运行实时 stdin/stdout 引擎（基于 Worker + SharedArrayBuffer，支持标准 GUI 接入与搜索中途 stop）
-.\bin\moon-uci.cmd     # 国际象棋 UCI 引擎（支持 wtime/btime/movetime/depth/nodes/infinite/stop）
-.\bin\moon-ucci.cmd    # 中国象棋 UCCI 引擎（支持 time/increment/banmoves/depth/nodes/infinite/stop）
+# 直接运行实时 stdin/stdout 引擎（基于 Worker + SharedArrayBuffer，支持标准 GUI 接入、searchmoves 与中途 stop）
+.\bin\moon-uci.cmd     # 国际象棋 UCI (April 2006) 引擎（含 searchmoves/ponder/ponderhit/mate/MultiPV/stop）
+.\bin\moon-ucci.cmd    # 中国象棋 UCCI (v3.0) 引擎（含 banmoves/searchmoves/probe/draw/ponder/stop）
 # Linux/macOS 可直接运行: node bin/moon-uci.mjs / node bin/moon-ucci.mjs
 ```
 
 ---
 
-## UCI / UCCI 协议兼容标准、边界与搜索中途 `stop` 案例
+## UCI / UCCI 完整协议兼容目标、边界与实测交互案例
 
-为明确外部对弈 GUI（如 CuteChess、Arena、象棋巫师 / 兵河界面等）的接入范围，项目对协议兼容目标与边界作如下精确界定：
+为确保外部专业对弈 GUI（CuteChess、Arena、En Croissant、象棋巫师 / 兵河界面等）的完整分析与对弈流程，项目将 **UCI（April 2006）** 与 **UCCI（v3.0）** 的全部必需交互行为均纳入交付并已通过三端单测与真实子进程验证：
 
-| 协议 | 目标标准版本与定位 | 完整兼容并已验证的指令范围 | 明确未包含的可选扩展 |
+| 协议 | 最终目标标准 | 已完整实现并验证的必需协议行为 | 非必需外部资源说明 |
 | :--- | :--- | :--- | :--- |
-| **UCI** | **Universal Chess Interface（April 2006 规范）核心对弈子集** | GUI→引擎：`uci`、`isready`（搜索期实时返回 `readyok`）、`setoption name Hash\|Clear Hash\|Depth\|Engine\|Simulations ...`、`ucinewgame`、`position [startpos\|fen] [moves ...]`、`go [depth\|nodes\|movetime\|wtime\|btime\|winc\|binc\|movestogo\|infinite]`（`movetime`/时钟通过 Worker 真实墙钟定时器强制截止）、**`stop`**（毫秒级中断并返回合法着法，0ms 极速中断亦保证不返回 `0000`）、`quit`（进行中的搜索立即中止退出）、`d`<br>引擎→GUI：`id`、`option`、`uciok`、`readyok`、`info depth ... score [cp\|mate] nodes ... pv ...`、`info string ...`、`bestmove <move>`（终局返回 `bestmove 0000`） | `Ponder` 后台思考（引擎不声明 `option name Ponder`，`ponderhit` 安全空处理）、`searchmoves`、`mate`、`debug`、`register` |
-| **UCCI** | **Universal Chinese Chess Interface（UCCI 3.0 规范）核心对弈子集** | 界面→引擎：`ucci`、`isready`（搜索期实时返回 `readyok`）、`setoption <opt> [<val>]` / `clearhash` / `newgame`、`uccinewgame`、`position [startpos\|fen] [moves ...]`（同时兼容红方 `w` 与 `r` FEN 标记）、`banmoves <m1>...`、`go [depth\|nodes\|movetime\|time\|opptime\|increment\|oppincrement\|movestogo\|infinite]`（带真实墙钟定时器）、**`stop`**（毫秒级中断并返回最佳着法）、`quit`<br>引擎→界面：`id`、`option`、`ucciok`、`readyok`、`info depth ...`、`bestmove <move>` / `nobestmove`（终局或全部合法着法被禁时返回 `nobestmove`）、`bye` | `ponder` / `ponderhit` 后台思考、本地开局库与加密哈希选项（`usebook`/`bookfiles`）、和棋指令（`probe`/`draw`） |
+| **UCI** | **Universal Chess Interface（April 2006 规范）完整必需行为** | **GUI→引擎**：`uci`、`debug [on\|off]`、`isready`（搜索期实时返回 `readyok`）、`setoption name Hash\|Clear Hash\|MultiPV\|Ponder\|Depth\|Engine\|Simulations ...`、`register`（`later` / `name ... code ...`）、`ucinewgame`、`position [startpos\|fen] [moves ...]`、`go` 全参数（**`searchmoves <m1>...`** 严格限定根节点候选着法且不污染置换表、无合法候选返回 `bestmove 0000`；`ponder`、`wtime`/`btime`/`winc`/`binc`/`movestogo`、`depth`、`nodes`、`mate <x>`、`movetime`、`infinite` 保持至收到 `stop` 才输出 `bestmove`）、**`stop`**（Worker + `SharedArrayBuffer` 毫秒级中断）、**`ponderhit`**（从后台思考无缝切入正式计时搜索）、`quit`、`d`<br>**引擎→GUI**：`id`、`option`、`uciok`、`readyok`、`registration checking\|ok`、`info depth ... [multipv k] score [cp\|mate] nodes ... pv ...`、`info string ...`、`bestmove <move> [ponder <mv>]`（终局或限定空集返回 `bestmove 0000`） | 本项目以 MIT 开源，不引入商业防盗版 `copyprotection` 校验，也不随仓库内置第三方商业开局库文件 |
+| **UCCI** | **Universal Chinese Chess Interface（UCCI v3.0 规范）完整必需行为** | **界面→引擎**：`ucci`、`debug [on\|off]`、`isready`（搜索期实时返回 `readyok`）、`setoption`（`depth`/`engine`/`hashsize`/`clearhash`/`usemillisec`/`ponder`/`newgame`）、`uccinewgame`、`position [startpos\|fen] [moves ...]`（同时兼容红方 `w`/`r` FEN 标记）、**`banmoves <m1>...`**（真实根着排除，全禁返回 `nobestmove`）、`go` 全参数（**`searchmoves <m1>...`**、`draw`、`ponder`、`depth`、`nodes`、`movetime`、`time`/`opptime`/`increment`/`oppincrement`/`movestogo`、`infinite`）、**`ponderhit [draw]`**、**`stop`**、**`probe [startpos\|fen] [moves ...]`**（查询置换表返回 `pophash`）、`quit`<br>**引擎→界面**：`id`、`option`、`ucciok`、`readyok`、`info depth ...`、`pophash [bestmove <mv>] [exact\|lowerbound\|upperbound <score> depth <d>]`、`bestmove <move> [ponder <mv>] [draw]` / `nobestmove`、`bye` | 仓库不打包第三方 `.obk`/`.bin` 开局库文件（`usebook`/`bookfiles` 选项可安全接收且默认关闭） |
 
 ### 三大棋类规则裁决边界说明
 
@@ -136,11 +136,13 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 | **中国象棋（`games/xiangqi/`）** | 完整走法生成、将帅照面、将杀与困毙判负、60 回合（120 半回合）无吃子自然限着和棋、三次重复和棋、单方连续将杀的**长将判负**、中英文记谱双向解析、终局走法拦截 | 复杂亚规长捉 / 一将一捉（perpetual chase）不在引擎内部规则层裁决，遵循 UCCI 3.0 惯例交由外部裁判 / GUI 通过 `banmoves` 下发禁着处理 |
 | **五子棋（`games/gomoku/`）** | `5×5 ~ 15×15` 可配置棋盘（常用 `9×9` / `15×15`）、增量 Zobrist 哈希、**无禁手自由五子棋（Freestyle Gomoku，五连及以上判胜）**、满盘和棋 | 明确不实现连珠（Renju）黑棋三三/四四/长连禁手规则 |
 
-### 搜索中途停止（`go infinite` + `isready` + `stop`）实测交互案例
+### 限定候选着法（`searchmoves`）与搜索中途 `stop` / `ponderhit` 实测交互案例
 
-`bin/moon-uci.mjs` 与 `bin/moon-ucci.mjs` 采用 **Node `worker_threads` + `SharedArrayBuffer` 原子停止标志位**，配合 MoonBit 搜索器内层每 256 节点一次的 `stop_probe` 协作检测与逐层迭代加深回调 `info_sink`：主线程 `stdin` 永不阻塞，收到 `stop` 后在数毫秒内中止当前深度并返回已完成的最佳着法（同时纯 MoonBit 层面亦提供 `begin_line` / `step_search` / `stop_search` 单线程渐进式状态机，覆盖 `wasm-gc`、`wasm`、`js` 三端单测）。
+`bin/moon-uci.mjs` 与 `bin/moon-ucci.mjs` 采用 **Node `worker_threads` + `SharedArrayBuffer` 原子停止标志位**，配合 MoonBit 搜索器内层每 256 节点一次的 `stop_probe` 协作检测、根节点 `root_moves_filter` 精确过滤（受限搜索不写入根置换表，防止污染后续全着法搜索）与逐层 `info_sink` 实时输出：
 
-**1. 国际象棋 `node bin/moon-uci.mjs` 实测交互日志（中断响应约 `7.1 ms`）：**
+**1. 国际象棋 `node bin/moon-uci.mjs` — `searchmoves` 限定根着 + 全着法恢复 + `go infinite` 保持至 `stop` + `go ponder`/`ponderhit` 实测日志：**
+
+> 测试局面 `6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1` 存在一步底线杀棋 `d1d8`；当 GUI 通过 `searchmoves d1d7 g1f1` 限定候选着法时，引擎严格只搜索并评估 `{d1d7, g1f1}` 而返回 `bestmove d1d7`，且随后不带限制的 `go depth 2` 立即找回杀棋 `bestmove d1d8`（证明无置换表污染）。
 
 ```text
 > uci
@@ -151,23 +153,37 @@ option name Engine type combo default alphabeta var alphabeta var mcts var greed
 option name Simulations type spin default 300 min 10 max 20000
 option name Hash type spin default 2 min 1 max 64
 option name Clear Hash type button
+option name MultiPV type spin default 1 min 1 max 10
+option name Ponder type check default false
 uciok
 > isready
 readyok
-> position startpos moves e2e4 c7c5
+> position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+> go depth 3 searchmoves d1d7 g1f1
+info depth 1 score cp 523 nodes 4 pv d1d7
+info depth 2 score cp 513 nodes 26 pv d1d7 f7f5
+info depth 3 score cp 523 nodes 162 pv d1d7 f7f5 f2f4
+bestmove d1d7
+> go depth 2
+info depth 1 score mate 1 nodes 39 pv d1d8
+bestmove d1d8
 > go infinite
-info depth 1 score cp 68 nodes 62 pv d2d4
-info depth 2 score cp 38 nodes 306 pv d2d4 d7d5
-info depth 3 score cp 42 nodes 2597 pv d2d4 d7d5 f1b5
+info depth 1 score mate 1 nodes 39 pv d1d8
 > isready
 readyok
 > stop
-info depth 3 score cp 42 nodes 3328 pv d2d4 d7d5 f1b5 b8c6
+bestmove d1d8
+> position startpos moves e2e4 c7c5
+> go ponder wtime 30000 btime 30000
+> ponderhit
+info depth 1 score cp 68 nodes 62 pv d2d4
+info depth 2 score cp 38 nodes 306 pv d2d4 d7d5
+info depth 3 score cp 42 nodes 2597 pv d2d4 d7d5 f1b5
 bestmove d2d4
 > quit
 ```
 
-**2. 中国象棋 `node bin/moon-ucci.mjs` 实测交互日志（中断响应约 `1.5 ms`）：**
+**2. 中国象棋 `node bin/moon-ucci.mjs` — `searchmoves` 限定根着 + `probe`/`pophash` + `go infinite`/`stop` 实测日志：**
 
 ```text
 > ucci
@@ -175,10 +191,25 @@ id name moon-board-ai-xiangqi 0.1.0
 id author dingyinpc
 option depth type spin min 1 max 10 default 3
 option engine type combo var alphabeta var mcts var greedy var random default alphabeta
+option hashsize type spin min 1 max 64 default 2
 option clearhash type button
+option usemillisec type check default true
+option ponder type check default false
+option newgame type button
 ucciok
 > isready
 readyok
+> position startpos
+> go depth 2 searchmoves b2e2 c3c4
+info depth 1 score 11 nodes 6 pv b2e2
+info depth 2 score 9 nodes 122 pv b2e2 b9c7
+bestmove b2e2
+> go depth 2
+info depth 1 score 11 nodes 74 pv b0c2
+info depth 2 score 10 nodes 589 pv b0c2 b9c7
+bestmove b0c2
+> probe startpos
+pophash bestmove b0c2 exact 10 depth 2
 > position startpos moves h2e2 h9g7
 > go infinite
 info depth 1 score 11 nodes 76 pv b0c2
@@ -187,7 +218,7 @@ info depth 3 score 11 nodes 4289 pv h0g2 b9c7 b0c2
 > isready
 readyok
 > stop
-info depth 3 score 11 nodes 9010 pv h0g2 b7e7 b2c2 b9a7
+info depth 3 score 11 nodes 4864 pv h0g2 b9c7 b2c2 i9i7
 bestmove h0g2
 > quit
 bye

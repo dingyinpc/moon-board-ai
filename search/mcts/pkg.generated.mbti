@@ -9,7 +9,7 @@ import {
 // Values
 pub fn[G : @core.BoardGame] search(G, config? : MctsConfig) -> @core.SearchResult
 
-pub fn[G : @core.BoardGame] search_interruptible(G, () -> Bool, config? : MctsConfig) -> @core.SearchResult
+pub fn[G : @core.BoardGame] search_interruptible(G, () -> Bool, config? : MctsConfig, root_moves_filter? : Array[@core.Action]?) -> @core.SearchResult
 
 // Errors
 

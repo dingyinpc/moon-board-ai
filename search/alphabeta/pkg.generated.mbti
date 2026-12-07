@@ -31,9 +31,11 @@ pub struct AlphaBetaEngine {
 }
 pub fn AlphaBetaEngine::clear_tt(Self) -> Unit
 pub fn AlphaBetaEngine::new(config? : AlphaBetaConfig) -> Self
+pub fn AlphaBetaEngine::probe_tt(Self, UInt64) -> @tt.TTEntry?
 pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search(Self, G) -> @core.SearchResult
-pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search_interruptible(Self, G, () -> Bool, on_depth? : (@core.SearchResult) -> Unit) -> @core.SearchResult
-pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(Self, G, stop_probe? : () -> Bool) -> IncrementalSearch[G]
+pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search_interruptible(Self, G, () -> Bool, on_depth? : (@core.SearchResult) -> Unit, root_moves_filter? : Array[@core.Action]?, mate_target? : Int32) -> @core.SearchResult
+pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(Self, G, stop_probe? : () -> Bool, root_moves_filter? : Array[@core.Action]?, mate_target? : Int32) -> IncrementalSearch[G]
+pub fn AlphaBetaEngine::with_config(Self, AlphaBetaConfig) -> Self
 
 pub struct IncrementalSearch[G] {
   engine : AlphaBetaEngine
@@ -41,6 +43,8 @@ pub struct IncrementalSearch[G] {
   ctx : SearchCtx
   ordered_root : Array[@core.Action]
   top_k : Int32
+  is_filtered : Bool
+  mate_target : Int32
   mut next_depth : Int32
   mut completed_depth : Int32
   mut last_best_action : @core.Action

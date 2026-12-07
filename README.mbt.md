@@ -49,15 +49,19 @@ test "readme: gomoku game session workflow" {
 }
 ```
 
-## 4. Drive Chess (UCI April 2006 Core) & Xiangqi (UCCI 3.0 Core) with Mid-Search `stop`
+## 4. Drive Chess (UCI April 2006) & Xiangqi (UCCI v3.0) with `searchmoves` & Mid-Search `stop`
 
 ```mbt check
 ///|
-test "readme: UCI and UCCI core commands including mid-search stop" {
+test "readme: UCI and UCCI required commands including searchmoves and stop" {
   let uci = @board_ai.new_uci_session(default_depth=2)
   let (ready, _) = uci.handle_line("isready")
   assert_eq(ready, ["readyok"])
   ignore(uci.handle_line("position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
+  // Restrict root search strictly to non-mating candidates `d1d7` and `g1f1`
+  let (restricted, _) = uci.handle_line("go depth 2 searchmoves d1d7 g1f1")
+  assert_eq(restricted[restricted.length() - 1], "bestmove d1d7")
+  // Subsequent unrestricted search still finds forced mate `d1d8` (no TT pollution)
   let (go_out, _) = uci.handle_line("go depth 2")
   assert_eq(go_out[go_out.length() - 1], "bestmove d1d8")
   // Mid-search stop during `go infinite`

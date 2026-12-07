@@ -67,15 +67,45 @@ pub fn EngineKind::name(self : EngineKind) -> String {
 }
 
 ///|
+fn filter_baseline_moves(
+  legal : Array[@core.Action],
+  allowed : Array[@core.Action]?,
+) -> Array[@core.Action] {
+  match allowed {
+    None => legal
+    Some(wanted) => {
+      let out : Array[@core.Action] = []
+      for mv in legal {
+        let mut keep = false
+        for w in wanted {
+          if w == mv {
+            keep = true
+            break
+          }
+        }
+        if keep {
+          out.push(mv)
+        }
+      }
+      out
+    }
+  }
+}
+
+///|
 /// Picks a deterministic uniform-random legal move from any `@core.BoardGame`.
 pub fn[G : @core.BoardGame] search_random(
   game : G,
   config~ : RandomConfig = RandomConfig::new(),
+  root_moves_filter~ : Array[@core.Action]? = None,
 ) -> @core.SearchResult {
   if @core.BoardGame::outcome(game).is_terminal() {
     return @core.SearchResult::empty()
   }
-  let moves = @core.BoardGame::legal_moves(game)
+  let moves = filter_baseline_moves(
+    @core.BoardGame::legal_moves(game),
+    root_moves_filter,
+  )
   if moves.length() == 0 {
     return @core.SearchResult::empty()
   }
@@ -105,11 +135,15 @@ pub fn[G : @core.BoardGame] search_random(
 pub fn[G : @core.EvaluatableGame] search_greedy(
   game : G,
   config~ : GreedyConfig = GreedyConfig::new(),
+  root_moves_filter~ : Array[@core.Action]? = None,
 ) -> @core.SearchResult {
   if @core.BoardGame::outcome(game).is_terminal() {
     return @core.SearchResult::empty()
   }
-  let moves = @core.BoardGame::legal_moves(game)
+  let moves = filter_baseline_moves(
+    @core.BoardGame::legal_moves(game),
+    root_moves_filter,
+  )
   if moves.length() == 0 {
     return @core.SearchResult::empty()
   }

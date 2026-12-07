@@ -17,6 +17,9 @@ pub struct UciSession {
   mut default_depth : Int32
   mut hash_mb : Int32
   mut tt_pow2 : Int32
+  mut multi_pv : Int32
+  mut ponder_enabled : Bool
+  mut debug_mode : Bool
   mut engine_mode : String
   mut mcts_sims : Int32
   mut stop_probe : () -> Bool

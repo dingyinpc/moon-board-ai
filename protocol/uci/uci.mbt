@@ -1,13 +1,16 @@
 ///|
-/// Stateful Universal Chess Interface (UCI, April 2006 core) session for `ChessGame`.
+/// Stateful Universal Chess Interface (UCI, April 2006 full command set) session for `ChessGame`.
 /// Supports synchronous `handle_line`, cooperative `set_stop_probe` / `set_info_sink`
-/// for worker-backed async `stop`, and pure step-by-step `begin_line` / `step_search`.
+/// for worker-backed async `stop` / `ponderhit`, and pure step-by-step `begin_line` / `step_search`.
 pub struct UciSession {
   mut game : @chess.ChessGame
   mut ab_engine : @alphabeta.AlphaBetaEngine
   mut default_depth : Int32
   mut hash_mb : Int32
   mut tt_pow2 : Int32
+  mut multi_pv : Int32
+  mut ponder_enabled : Bool
+  mut debug_mode : Bool
   mut engine_mode : String // "alphabeta" | "mcts" | "greedy" | "random"
   mut mcts_sims : Int32
   mut stop_probe : () -> Bool
@@ -15,6 +18,15 @@ pub struct UciSession {
   mut info_sink : (String) -> Unit
   mut has_info_sink : Bool
   mut active_search : @alphabeta.IncrementalSearch[@chess.ChessGame]?
+}
+
+///|
+priv struct UciGoParams {
+  depth : Int32
+  max_nodes : Int32
+  sims : Int32
+  mate_target : Int32
+  root_filter : Array[@core.Action]?
 }
 
 ///|
@@ -50,6 +62,9 @@ pub fn UciSession::new(
     default_depth: d,
     hash_mb: 2,
     tt_pow2: 15,
+    multi_pv: 1,
+    ponder_enabled: false,
+    debug_mode: false,
     engine_mode: "alphabeta",
     mcts_sims: if mcts_sims < 10 {
       10
@@ -144,8 +159,25 @@ fn join_strings(items : Array[String], sep : String) -> String {
 }
 
 ///|
+fn is_uci_go_keyword(tok : String) -> Bool {
+  tok == "searchmoves" ||
+  tok == "ponder" ||
+  tok == "wtime" ||
+  tok == "btime" ||
+  tok == "winc" ||
+  tok == "binc" ||
+  tok == "movestogo" ||
+  tok == "depth" ||
+  tok == "nodes" ||
+  tok == "mate" ||
+  tok == "movetime" ||
+  tok == "infinite" ||
+  tok == "simulations"
+}
+
+///|
 /// Maps a per-move time budget in milliseconds to a safe `(depth, max_nodes)` pair
-/// so real UCI GUIs (CuteChess / Arena) stay responsive and never flag on time.
+/// when running synchronously without an external wall-clock timer.
 fn time_budget_to_search_limits(budget_ms : Int32) -> (Int32, Int32) {
   if budget_ms <= 200 {
     (2, 12000)
@@ -156,6 +188,17 @@ fn time_budget_to_search_limits(budget_ms : Int32) -> (Int32, Int32) {
   } else {
     (4, 350000)
   }
+}
+
+///|
+fn UciSession::rebuild_ab_engine(self : UciSession) -> Unit {
+  self.ab_engine = @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=self.default_depth,
+      tt_size_pow2=self.tt_pow2,
+      top_k=self.multi_pv,
+    ),
+  )
 }
 
 ///|
@@ -217,7 +260,6 @@ fn UciSession::handle_setoption(
   if name_idx < 0 || name_idx >= tokens.length() {
     return []
   }
-  // Support `setoption name Clear Hash` (2-word option name + button without `value`)
   let name_end = if val_idx >= 0 { val_idx - 1 } else { tokens.length() }
   let name_parts : Array[String] = []
   for i in name_idx..<name_end {
@@ -237,13 +279,7 @@ fn UciSession::handle_setoption(
       Some(d) =>
         if d >= 1 && d <= 12 {
           self.default_depth = d
-          self.ab_engine = @alphabeta.AlphaBetaEngine::new(
-            config=@alphabeta.AlphaBetaConfig::new(
-              max_depth=d,
-              tt_size_pow2=self.tt_pow2,
-              top_k=1,
-            ),
-          )
+          self.rebuild_ab_engine()
         }
       None => return ["info string invalid depth value"]
     }
@@ -253,15 +289,26 @@ fn UciSession::handle_setoption(
         if mb >= 1 && mb <= 64 {
           self.hash_mb = mb
           self.tt_pow2 = hash_mb_to_pow2(mb)
-          self.ab_engine = @alphabeta.AlphaBetaEngine::new(
-            config=@alphabeta.AlphaBetaConfig::new(
-              max_depth=self.default_depth,
-              tt_size_pow2=self.tt_pow2,
-              top_k=1,
-            ),
-          )
+          self.rebuild_ab_engine()
         }
       None => return ["info string invalid hash value"]
+    }
+  } else if opt_name == "multipv" {
+    match parse_nonneg_int(opt_val) {
+      Some(k) =>
+        if k >= 1 && k <= 10 {
+          self.multi_pv = k
+          self.rebuild_ab_engine()
+        }
+      None => return ["info string invalid multipv value"]
+    }
+  } else if opt_name == "ponder" {
+    if opt_val == "true" {
+      self.ponder_enabled = true
+    } else if opt_val == "false" {
+      self.ponder_enabled = false
+    } else {
+      return ["info string invalid ponder value"]
     }
   } else if opt_name == "engine" {
     if opt_val == "alphabeta" ||
@@ -282,47 +329,130 @@ fn UciSession::handle_setoption(
 }
 
 ///|
-fn format_uci_info(res : @core.SearchResult) -> String {
-  let score_str = match @core.mate_in_moves(res.score) {
+fn format_uci_score(score : Int32) -> String {
+  match @core.mate_in_moves(score) {
     Some(m) => "mate \{m}"
-    None => "cp \{res.score}"
+    None => "cp \{score}"
   }
-  let pv_str = join_strings(res.pv_notations, " ")
-  "info depth \{res.stats.completed_depth} score \{score_str} nodes \{res.stats.nodes} pv \{pv_str}"
 }
 
 ///|
-fn format_uci_final(res : @core.SearchResult) -> Array[String] {
+fn UciSession::format_info_lines(
+  self : UciSession,
+  res : @core.SearchResult,
+) -> Array[String] {
+  if self.multi_pv <= 1 || res.top_moves.length() <= 1 {
+    let score_str = format_uci_score(res.score)
+    let pv_str = join_strings(res.pv_notations, " ")
+    return [
+      "info depth \{res.stats.completed_depth} score \{score_str} nodes \{res.stats.nodes} pv \{pv_str}",
+    ]
+  }
+  let out : Array[String] = []
+  let count = if res.top_moves.length() < self.multi_pv {
+    res.top_moves.length()
+  } else {
+    self.multi_pv
+  }
+  for idx in 0..<count {
+    let cand = res.top_moves[idx]
+    let pv_tokens : Array[String] = []
+    let mut cur = self.game
+    if cand.pv.length() > 0 {
+      for mv in cand.pv {
+        pv_tokens.push(cur.format_move(mv))
+        cur = cur.apply_move(mv)
+      }
+    } else {
+      pv_tokens.push(cand.notation)
+    }
+    let pv_str = join_strings(pv_tokens, " ")
+    let score_str = format_uci_score(cand.score)
+    out.push(
+      "info depth \{res.stats.completed_depth} multipv \{idx + 1} score \{score_str} nodes \{res.stats.nodes} pv \{pv_str}",
+    )
+  }
+  out
+}
+
+///|
+fn UciSession::format_bestmove_line(
+  self : UciSession,
+  res : @core.SearchResult,
+) -> String {
+  match res.best_action {
+    None => "bestmove 0000"
+    Some(_) =>
+      if self.ponder_enabled && res.pv_notations.length() >= 2 {
+        "bestmove \{res.best_notation} ponder \{res.pv_notations[1]}"
+      } else {
+        "bestmove \{res.best_notation}"
+      }
+  }
+}
+
+///|
+fn UciSession::format_final(
+  self : UciSession,
+  res : @core.SearchResult,
+) -> Array[String] {
   match res.best_action {
     None => ["bestmove 0000"]
-    Some(_) => [format_uci_info(res), "bestmove \{res.best_notation}"]
+    Some(_) => {
+      let out = self.format_info_lines(res)
+      out.push(self.format_bestmove_line(res))
+      out
+    }
   }
 }
 
 ///|
-fn UciSession::parse_go_limits(
+fn UciSession::parse_go_params(
   self : UciSession,
   tokens : Array[String],
   allow_unbounded_infinite : Bool,
-) -> (Int32, Int32, Int32, Bool) {
+) -> UciGoParams {
   let mut depth = self.default_depth
   let mut max_nodes = 500000
   let mut sims = self.mcts_sims
   let mut explicit_depth = false
   let mut explicit_nodes = false
   let mut is_infinite = false
+  let mut is_ponder = false
+  let mut mate_target = 0
   let mut movetime = -1
   let mut wtime = -1
   let mut btime = -1
   let mut winc = 0
   let mut binc = 0
   let mut movestogo = 25
+  let mut has_searchmoves = false
+  let search_actions : Array[@core.Action] = []
   let mut i = 1
   while i < tokens.length() {
     let tok = tokens[i]
     if tok == "infinite" {
       is_infinite = true
       i += 1
+    } else if tok == "ponder" {
+      is_ponder = true
+      i += 1
+    } else if tok == "searchmoves" {
+      has_searchmoves = true
+      i += 1
+      while i < tokens.length() && !is_uci_go_keyword(tokens[i]) {
+        match self.game.parse_move(tokens[i]) {
+          Some(act) => search_actions.push(act)
+          None => ()
+        }
+        i += 1
+      }
+    } else if tok == "mate" && i + 1 < tokens.length() {
+      match parse_nonneg_int(tokens[i + 1]) {
+        Some(m) => if m >= 1 { mate_target = m }
+        None => ()
+      }
+      i += 2
     } else if tok == "depth" && i + 1 < tokens.length() {
       match parse_nonneg_int(tokens[i + 1]) {
         Some(d) =>
@@ -389,7 +519,13 @@ fn UciSession::parse_go_limits(
       i += 1
     }
   }
-  if is_infinite && !explicit_depth {
+  if mate_target > 0 && !explicit_depth {
+    let plies = mate_target * 2
+    depth = if plies > 20 { 20 } else { plies }
+    if !explicit_nodes {
+      max_nodes = 1500000
+    }
+  } else if (is_infinite || is_ponder) && !explicit_depth {
     if allow_unbounded_infinite {
       depth = 20
       if !explicit_nodes {
@@ -410,7 +546,6 @@ fn UciSession::parse_go_limits(
     }
     if budget_ms >= 0 {
       if allow_unbounded_infinite {
-        // Worker host enforces real wall-clock deadline via SharedArrayBuffer stop_probe
         depth = 12
         max_nodes = 1500000
       } else {
@@ -420,31 +555,47 @@ fn UciSession::parse_go_limits(
       }
     }
   }
-  (depth, max_nodes, sims, is_infinite)
+  let root_filter = if has_searchmoves { Some(search_actions) } else { None }
+  { depth, max_nodes, sims, mate_target, root_filter, }
 }
 
 ///|
 fn UciSession::run_non_ab(
   self : UciSession,
   sims : Int32,
+  root_moves_filter : Array[@core.Action]?,
 ) -> @core.SearchResult {
   if self.engine_mode == "mcts" {
     @mcts.search_interruptible(
       self.game,
       self.stop_probe,
-      config=@mcts.MctsConfig::new(simulations=sims),
+      config=@mcts.MctsConfig::new(simulations=sims, top_k=self.multi_pv),
+      root_moves_filter~,
     )
   } else if self.engine_mode == "greedy" {
-    @baselines.search_best(
+    @baselines.search_greedy(
       self.game,
-      @baselines.EngineKind::Greedy(@baselines.GreedyConfig::new()),
+      config=@baselines.GreedyConfig::new(top_k=self.multi_pv),
+      root_moves_filter~,
     )
   } else {
-    @baselines.search_best(
-      self.game,
-      @baselines.EngineKind::Random(@baselines.RandomConfig::new()),
-    )
+    @baselines.search_random(self.game, root_moves_filter~)
   }
+}
+
+///|
+fn UciSession::select_ab_engine(
+  self : UciSession,
+  params : UciGoParams,
+) -> @alphabeta.AlphaBetaEngine {
+  self.ab_engine.with_config(
+    @alphabeta.AlphaBetaConfig::new(
+      max_depth=params.depth,
+      max_nodes=params.max_nodes,
+      tt_size_pow2=self.tt_pow2,
+      top_k=self.multi_pv,
+    ),
+  )
 }
 
 ///|
@@ -453,61 +604,51 @@ fn UciSession::handle_go(
   tokens : Array[String],
 ) -> Array[String] {
   self.active_search = None
-  let (depth, max_nodes, sims, _) = self.parse_go_limits(
-    tokens,
-    self.has_stop_probe,
-  )
+  let params = self.parse_go_params(tokens, self.has_stop_probe)
   let last_streamed_nodes = Ref(-1)
   let on_depth = fn(partial : @core.SearchResult) {
     if self.has_info_sink {
       last_streamed_nodes.val = partial.stats.nodes
-      (self.info_sink)(format_uci_info(partial))
+      for line in self.format_info_lines(partial) {
+        (self.info_sink)(line)
+      }
     }
   }
   let res = if self.engine_mode == "alphabeta" {
-    if depth == self.ab_engine.config.max_depth &&
-      max_nodes == self.ab_engine.config.max_nodes {
-      self.ab_engine.search_interruptible(self.game, self.stop_probe, on_depth~)
-    } else {
-      let eng = @alphabeta.AlphaBetaEngine::new(
-        config=@alphabeta.AlphaBetaConfig::new(
-          max_depth=depth,
-          max_nodes~,
-          tt_size_pow2=self.tt_pow2,
-          top_k=1,
-        ),
-      )
-      eng.search_interruptible(self.game, self.stop_probe, on_depth~)
-    }
+    let eng = self.select_ab_engine(params)
+    eng.search_interruptible(
+      self.game,
+      self.stop_probe,
+      on_depth~,
+      root_moves_filter=params.root_filter,
+      mate_target=params.mate_target,
+    )
   } else {
-    self.run_non_ab(sims)
+    self.run_non_ab(params.sims, params.root_filter)
   }
   if self.has_info_sink && res.stats.nodes == last_streamed_nodes.val {
-    match res.best_action {
-      None => ["bestmove 0000"]
-      Some(_) => ["bestmove \{res.best_notation}"]
-    }
+    [self.format_bestmove_line(res)]
   } else {
-    format_uci_final(res)
+    self.format_final(res)
   }
 }
 
 ///|
-/// Stops any active incremental search and immediately returns `[info, bestmove]`.
+/// Stops any active incremental search and immediately returns `[info..., bestmove]`.
 pub fn UciSession::stop_search(self : UciSession) -> Array[String] {
   match self.active_search {
     Some(inc) => {
       let res = inc.stop()
       self.active_search = None
-      format_uci_final(res)
+      self.format_final(res)
     }
     None => []
   }
 }
 
 ///|
-/// Starts an interruptible search for `go ...` (including `go infinite`), returning
-/// `([], false)` while Alpha-Beta searches incrementally, or immediately for fast engines.
+/// Starts an interruptible search for `go ...` (including `go infinite`, `go ponder`,
+/// and `go searchmoves ...`), returning `([], false)` while Alpha-Beta searches incrementally.
 pub fn UciSession::begin_line(
   self : UciSession,
   line : String,
@@ -519,28 +660,26 @@ pub fn UciSession::begin_line(
   match tokens[0] {
     "go" =>
       if self.engine_mode == "alphabeta" {
-        let (depth, max_nodes, _, _) = self.parse_go_limits(tokens, true)
-        let cfg = @alphabeta.AlphaBetaConfig::new(
-          max_depth=depth,
-          max_nodes~,
-          top_k=1,
+        let params = self.parse_go_params(tokens, true)
+        let eng = self.select_ab_engine(params)
+        let inc = eng.start_incremental(
+          self.game,
+          stop_probe=self.stop_probe,
+          root_moves_filter=params.root_filter,
+          mate_target=params.mate_target,
         )
-        let eng = if depth == self.ab_engine.config.max_depth &&
-          max_nodes == self.ab_engine.config.max_nodes {
-          self.ab_engine
-        } else {
-          @alphabeta.AlphaBetaEngine::new(config=cfg)
-        }
-        let inc = eng.start_incremental(self.game, stop_probe=self.stop_probe)
         if inc.is_done() {
-          (format_uci_final(inc.current_result()), false)
+          (self.format_final(inc.current_result()), false)
         } else {
           self.active_search = Some(inc)
           ([], false)
         }
       } else {
-        let (_, _, sims, _) = self.parse_go_limits(tokens, true)
-        (format_uci_final(self.run_non_ab(sims)), false)
+        let params = self.parse_go_params(tokens, true)
+        (
+          self.format_final(self.run_non_ab(params.sims, params.root_filter)),
+          false,
+        )
       }
     _ => self.handle_line(line)
   }
@@ -558,9 +697,9 @@ pub fn UciSession::step_search(self : UciSession) -> (Array[String], Bool) {
       let res = inc.current_result()
       if done {
         self.active_search = None
-        (format_uci_final(res), true)
+        (self.format_final(res), true)
       } else if inc.completed_depth > prev_depth {
-        ([format_uci_info(res)], false)
+        (self.format_info_lines(res), false)
       } else {
         ([], false)
       }
@@ -578,7 +717,14 @@ pub fn UciSession::handle_line(
   if tokens.length() == 0 {
     return ([], false)
   }
-  match tokens[0] {
+  let dbg_prefix : Array[String] = if self.debug_mode &&
+    tokens[0] != "debug" &&
+    tokens[0] != "quit" {
+    ["info string debug: \{line}"]
+  } else {
+    []
+  }
+  let (reply, should_quit) = match tokens[0] {
     "uci" =>
       (
         [
@@ -589,11 +735,25 @@ pub fn UciSession::handle_line(
           "option name Simulations type spin default \{self.mcts_sims} min 10 max 20000",
           "option name Hash type spin default \{self.hash_mb} min 1 max 64",
           "option name Clear Hash type button",
+          "option name MultiPV type spin default \{self.multi_pv} min 1 max 10",
+          "option name Ponder type check default \{self.ponder_enabled}",
           "uciok",
         ],
         false,
       )
+    "debug" => {
+      if tokens.length() >= 2 {
+        let mode = tokens[1].to_lower()
+        if mode == "on" {
+          self.debug_mode = true
+        } else if mode == "off" {
+          self.debug_mode = false
+        }
+      }
+      ([], false)
+    }
     "isready" => (["readyok"], false)
+    "register" => (["registration ok"], false)
     "ucinewgame" => {
       self.active_search = None
       self.game = @chess.ChessGame::startpos()
@@ -614,5 +774,13 @@ pub fn UciSession::handle_line(
       ([], true)
     }
     _ => (["info string unknown command: \{tokens[0]}"], false)
+  }
+  if dbg_prefix.length() > 0 {
+    for l in reply {
+      dbg_prefix.push(l)
+    }
+    (dbg_prefix, should_quit)
+  } else {
+    (reply, should_quit)
   }
 }

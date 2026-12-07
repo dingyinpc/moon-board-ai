@@ -43,12 +43,13 @@ jobs:
           moon build bridge/web --target js --release
           moon build bridge/stdio --target js --release
 
-      - name: Smoke-test live stdin/stdout UCI, UCCI (including mid-search stop), and Python AI duel referee
+      - name: Smoke-test live stdin/stdout UCI, UCCI (searchmoves, stop, ponderhit, probe), and Python AI duel referee
         run: |
-          printf "uci\nisready\nposition fen 3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1\ngo depth 4\nquit\n" | node bin/moon-uci.mjs | grep -q "bestmove e2e8"
-          printf "ucci\nisready\nposition fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1\ngo depth 2\nquit\n" | node bin/moon-ucci.mjs | grep -q "bestmove b0b9"
+          printf "uci\nisready\nposition fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1\ngo depth 3 searchmoves d1d7 g1f1\ngo depth 2\nquit\n" | node bin/moon-uci.mjs | awk '/bestmove d1d7/{a=1} /bestmove d1d8/{b=1} END{exit !(a && b)}'
+          printf "ucci\nisready\nposition startpos\ngo depth 2 searchmoves b2e2 c3c4\ngo depth 2\nprobe startpos\nquit\n" | node bin/moon-ucci.mjs | awk '/bestmove b2e2/{a=1} /pophash bestmove /{b=1} END{exit !(a && b)}'
           python3 -c '
           import subprocess, time
+          # 1. Verify go infinite holds bestmove until stop and answers isready live
           for cmd, pos in [(["node", "bin/moon-uci.mjs"], "position startpos moves e2e4 c7c5"), (["node", "bin/moon-ucci.mjs"], "position startpos moves h2e2 h9g7")]:
               p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
               p.stdin.write(pos + "\ngo infinite\n"); p.stdin.flush()
@@ -56,6 +57,19 @@ jobs:
               p.stdin.write("isready\nstop\nquit\n"); p.stdin.flush()
               out, _ = p.communicate(timeout=5)
               assert p.returncode == 0 and "readyok" in out and "bestmove " in out, out
+          # 2. Verify UCI go ponder holds until ponderhit and then emits bestmove
+          p = subprocess.Popen(["node", "bin/moon-uci.mjs"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+          p.stdin.write("position startpos moves e2e4 c7c5\ngo ponder wtime 5000 btime 5000\n"); p.stdin.flush()
+          time.sleep(0.12)
+          p.stdin.write("ponderhit\n"); p.stdin.flush()
+          lines = []
+          for line in p.stdout:
+              lines.append(line.strip())
+              if line.startswith("bestmove "):
+                  break
+          p.stdin.write("quit\n"); p.stdin.flush()
+          p.communicate(timeout=5)
+          assert p.returncode == 0 and any(l.startswith("bestmove ") for l in lines), lines
           '
           python3 tools/ai_duel.py --game chess --bot-a "python3 tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python3 tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --max-plies 60
 

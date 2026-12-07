@@ -433,6 +433,24 @@ pub fn AlphaBetaEngine::clear_tt(self : AlphaBetaEngine) -> Unit {
 }
 
 ///|
+/// Creates an engine view sharing the same transposition table under a new search config.
+pub fn AlphaBetaEngine::with_config(
+  self : AlphaBetaEngine,
+  config : AlphaBetaConfig,
+) -> AlphaBetaEngine {
+  { config, tt: self.tt, }
+}
+
+///|
+/// Probes the engine's transposition table directly for `key` (used by UCCI `probe`).
+pub fn AlphaBetaEngine::probe_tt(
+  self : AlphaBetaEngine,
+  key : UInt64,
+) -> @tt.TTEntry? {
+  self.tt.probe(key)
+}
+
+///|
 fn[G : @core.EvaluatableGame] run_depth_iteration(
   game : G,
   depth : Int32,
@@ -540,6 +558,32 @@ fn[G : @core.BoardGame] build_ab_result(
 }
 
 ///|
+fn filter_root_moves(
+  legal : Array[@core.Action],
+  allowed : Array[@core.Action]?,
+) -> Array[@core.Action] {
+  match allowed {
+    None => legal
+    Some(wanted) => {
+      let out : Array[@core.Action] = []
+      for mv in legal {
+        let mut keep = false
+        for w in wanted {
+          if w == mv {
+            keep = true
+            break
+          }
+        }
+        if keep {
+          out.push(mv)
+        }
+      }
+      out
+    }
+  }
+}
+
+///|
 /// Incremental, interruptible iterative-deepening search handle.
 /// Lets callers advance one depth per step or call `stop()` mid-search
 /// and immediately retrieve the best move discovered so far.
@@ -549,6 +593,8 @@ pub struct IncrementalSearch[G] {
   ctx : SearchCtx
   ordered_root : Array[@core.Action]
   top_k : Int32
+  is_filtered : Bool
+  mate_target : Int32
   mut next_depth : Int32
   mut completed_depth : Int32
   mut last_best_action : @core.Action
@@ -562,7 +608,10 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
   self : AlphaBetaEngine,
   game : G,
   stop_probe~ : () -> Bool = fn() { false },
+  root_moves_filter~ : Array[@core.Action]? = None,
+  mate_target~ : Int32 = 0,
 ) -> IncrementalSearch[G] {
+  let is_filtered = root_moves_filter is Some(_)
   if @core.BoardGame::outcome(game).is_terminal() {
     return {
       engine: self,
@@ -570,6 +619,8 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
       ctx: SearchCtx::new(self.tt, self.config, stop_probe~),
       ordered_root: [],
       top_k: 0,
+      is_filtered,
+      mate_target,
       next_depth: 1,
       completed_depth: 0,
       last_best_action: @core.Action::none(),
@@ -578,7 +629,10 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
       finished: true,
     }
   }
-  let root_moves = @core.BoardGame::legal_moves(game)
+  let root_moves = filter_root_moves(
+    @core.BoardGame::legal_moves(game),
+    root_moves_filter,
+  )
   if root_moves.length() == 0 {
     return {
       engine: self,
@@ -586,6 +640,8 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
       ctx: SearchCtx::new(self.tt, self.config, stop_probe~),
       ordered_root: [],
       top_k: 0,
+      is_filtered,
+      mate_target,
       next_depth: 1,
       completed_depth: 0,
       last_best_action: @core.Action::none(),
@@ -609,6 +665,8 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
     ctx,
     ordered_root,
     top_k,
+    is_filtered,
+    mate_target,
     next_depth: 1,
     completed_depth: 0,
     last_best_action: ordered_root[0],
@@ -680,17 +738,29 @@ pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(
     self.last_best_action = iter_scored[0].0
     self.last_best_score = iter_scored[0].1
     self.last_top = iter_scored
-    self.engine.tt.store(
-      @core.BoardGame::position_hash(self.game),
-      depth,
-      @tt.score_to_tt(self.last_best_score, 0),
-      @tt.Bound::Exact,
-      self.last_best_action,
-    )
+    if !self.is_filtered {
+      self.engine.tt.store(
+        @core.BoardGame::position_hash(self.game),
+        depth,
+        @tt.score_to_tt(self.last_best_score, 0),
+        @tt.Bound::Exact,
+        self.last_best_action,
+      )
+    }
     for idx in 0..<iter_scored.length() {
       self.ordered_root[idx] = iter_scored[idx].0
     }
-    if @core.is_mate_score(self.last_best_score) && self.last_best_score > 0 {
+    if self.mate_target > 0 {
+      match @core.mate_in_moves(self.last_best_score) {
+        Some(m) =>
+          if m > 0 && m <= self.mate_target {
+            self.finished = true
+            return true
+          }
+        None => ()
+      }
+    } else if @core.is_mate_score(self.last_best_score) &&
+      self.last_best_score > 0 {
       self.finished = true
       return true
     }
@@ -722,8 +792,15 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::search_interruptible(
   game : G,
   stop_probe : () -> Bool,
   on_depth~ : (@core.SearchResult) -> Unit = fn(_) { () },
+  root_moves_filter~ : Array[@core.Action]? = None,
+  mate_target~ : Int32 = 0,
 ) -> @core.SearchResult {
-  let sess = self.start_incremental(game, stop_probe~)
+  let sess = self.start_incremental(
+    game,
+    stop_probe~,
+    root_moves_filter~,
+    mate_target~,
+  )
   while !sess.is_done() {
     let prev_depth = sess.completed_depth
     ignore(sess.step_depth())

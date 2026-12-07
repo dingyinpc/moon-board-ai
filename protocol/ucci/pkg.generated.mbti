@@ -15,9 +15,15 @@ pub struct UcciSession {
   mut game : @xiangqi.XiangqiGame
   mut ab_engine : @alphabeta.AlphaBetaEngine
   mut default_depth : Int32
+  mut hash_mb : Int32
+  mut tt_pow2 : Int32
+  mut use_millisec : Bool
+  mut ponder_enabled : Bool
+  mut debug_mode : Bool
   mut engine_mode : String
   mut mcts_sims : Int32
   mut banned_moves : Array[String]
+  mut active_draw_offer : Bool
   mut stop_probe : () -> Bool
   mut has_stop_probe : Bool
   mut info_sink : (String) -> Unit

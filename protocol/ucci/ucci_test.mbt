@@ -91,3 +91,38 @@ test "UCCI supports go infinite with mid-search isready, stop, and stop_probe" {
   let (term_out, _) = ucci.handle_line("go depth 2")
   assert_eq(term_out, ["nobestmove"])
 }
+
+///|
+test "UCCI searchmoves, root banmoves, probe/pophash, hashsize, ponder, draw, and usemillisec" {
+  let ucci = @ucci.UcciSession::new(default_depth=2)
+  ignore(ucci.handle_line("setoption hashsize 8"))
+  ignore(ucci.handle_line("setoption usemillisec false"))
+  ignore(ucci.handle_line("setoption ponder true"))
+  ignore(ucci.handle_line("position startpos"))
+  // Restrict root search to two candidate opening moves via searchmoves
+  let (sm_out, _) = ucci.handle_line("go depth 2 searchmoves b2e2 c3c4")
+  let sm_bm = sm_out[sm_out.length() - 1]
+  assert_true(
+    sm_bm.has_prefix("bestmove b2e2") || sm_bm.has_prefix("bestmove c3c4"),
+  )
+  assert_true(sm_bm.contains(" ponder "))
+  // Unrestricted search populates TT, then UCCI 3.0 `probe` returns `pophash bestmove ...`
+  ignore(ucci.handle_line("go depth 2"))
+  let (probe_out, _) = ucci.handle_line("probe startpos")
+  assert_eq(probe_out.length(), 1)
+  assert_true(probe_out[0].has_prefix("pophash bestmove "))
+  // Combining searchmoves + banmoves where all candidates are banned -> nobestmove
+  ignore(ucci.handle_line("banmoves b2e2 c3c4"))
+  let (empty_out, _) = ucci.handle_line("go depth 2 searchmoves b2e2 c3c4")
+  assert_eq(empty_out, ["nobestmove"])
+  // `go draw` + debug mode
+  ignore(ucci.handle_line("position startpos"))
+  let (draw_out, _) = ucci.handle_line("go depth 1 draw")
+  assert_true(draw_out[draw_out.length() - 1].has_prefix("bestmove "))
+  ignore(ucci.handle_line("debug on"))
+  let (dbg_out, _) = ucci.handle_line("isready")
+  assert_true(
+    dbg_out.length() == 2 && dbg_out[0].has_prefix("info string debug:"),
+  )
+  ignore(ucci.handle_line("debug off"))
+}

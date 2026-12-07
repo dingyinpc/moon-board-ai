@@ -11,9 +11,9 @@ import {
 // Values
 pub fn[G : @core.EvaluatableGame] search_best(G, EngineKind) -> @core.SearchResult
 
-pub fn[G : @core.EvaluatableGame] search_greedy(G, config? : GreedyConfig) -> @core.SearchResult
+pub fn[G : @core.EvaluatableGame] search_greedy(G, config? : GreedyConfig, root_moves_filter? : Array[@core.Action]?) -> @core.SearchResult
 
-pub fn[G : @core.BoardGame] search_random(G, config? : RandomConfig) -> @core.SearchResult
+pub fn[G : @core.BoardGame] search_random(G, config? : RandomConfig, root_moves_filter? : Array[@core.Action]?) -> @core.SearchResult
 
 // Errors
 

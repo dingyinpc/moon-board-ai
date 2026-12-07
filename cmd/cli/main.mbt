@@ -158,10 +158,11 @@ fn run_xfen_analyzer(fen : String, depth : Int32) -> Unit {
 
 ///|
 fn run_uci_demo() -> Unit {
-  println("moon-board-ai | UCI (April 2006 Core) Protocol Transcript\n")
+  println("moon-board-ai | UCI (April 2006) Protocol Transcript\n")
   let uci = @board_ai.new_uci_session(default_depth=2)
   let script = [
-    "uci", "isready", "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "go depth 2",
+    "uci", "isready", "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "go depth 3 searchmoves d1d7 g1f1",
+    "go depth 2",
   ]
   for cmd in script {
     println("> \{cmd}")
@@ -197,10 +198,11 @@ fn run_uci_demo() -> Unit {
 
 ///|
 fn run_ucci_demo() -> Unit {
-  println("moon-board-ai | UCCI (v3.0 Core) Protocol Transcript\n")
+  println("moon-board-ai | UCCI (v3.0) Protocol Transcript\n")
   let ucci = @board_ai.new_ucci_session(default_depth=2)
   let script = [
-    "ucci", "isready", "position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1", "go depth 2",
+    "ucci", "isready", "position startpos", "go depth 2 searchmoves b2e2 c3c4", "go depth 2",
+    "probe startpos", "position fen 3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1", "go depth 2",
   ]
   for cmd in script {
     println("> \{cmd}")

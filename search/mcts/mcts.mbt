@@ -189,25 +189,63 @@ fn[G : @core.BoardGame] format_pv(
 }
 
 ///|
+fn filter_mcts_root(
+  legal : Array[@core.Action],
+  allowed : Array[@core.Action]?,
+) -> Array[@core.Action] {
+  match allowed {
+    None => legal
+    Some(wanted) => {
+      let out : Array[@core.Action] = []
+      for mv in legal {
+        let mut keep = false
+        for w in wanted {
+          if w == mv {
+            keep = true
+            break
+          }
+        }
+        if keep {
+          out.push(mv)
+        }
+      }
+      out
+    }
+  }
+}
+
+///|
 /// Runs interruptible deterministic UCT Monte Carlo Tree Search, halting cleanly
 /// when `stop_probe()` returns `true` and returning the highest-visit candidate so far.
 pub fn[G : @core.BoardGame] search_interruptible(
   game : G,
   stop_probe : () -> Bool,
   config~ : MctsConfig = MctsConfig::default(),
+  root_moves_filter~ : Array[@core.Action]? = None,
 ) -> @core.SearchResult {
   if @core.BoardGame::outcome(game).is_terminal() {
     return @core.SearchResult::empty()
   }
-  let root_moves = @core.BoardGame::legal_moves(game)
+  let root_moves = filter_mcts_root(
+    @core.BoardGame::legal_moves(game),
+    root_moves_filter,
+  )
   if root_moves.length() == 0 {
     return @core.SearchResult::empty()
   }
   let rng = @core.Rng::new(config.seed)
   let root_side = @core.BoardGame::side_to_move(game)
-  let nodes : Array[MctsNode[G]] = [
-    MctsNode::new(game, -1, @core.Action::none(), root_side.opposite()),
-  ]
+  let root_node : MctsNode[G] = {
+    state: game,
+    parent: -1,
+    action: @core.Action::none(),
+    actor: root_side.opposite(),
+    untried: root_moves.copy(),
+    children: [],
+    visits: 0,
+    wins: 0.0,
+  }
+  let nodes : Array[MctsNode[G]] = [root_node]
   let mut sims_done = 0
   for sim in 0..<config.simulations {
     if (sim & 31) == 0 && stop_probe() {
