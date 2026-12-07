@@ -117,26 +117,11 @@ pub fn[G : @core.BoardGame] GameSession::repetition_count(
 }
 
 ///|
-/// Validates and plays an `@core.Action`, truncating any redo branch.
-pub fn[G : @core.BoardGame] GameSession::play_action(
+fn[G : @core.BoardGame] GameSession::commit_move(
   self : GameSession[G],
+  cur : G,
   action : @core.Action,
-) -> Result[MoveRecord, SessionError] {
-  let cur = self.current()
-  if @core.BoardGame::outcome(cur).is_terminal() {
-    return Err(GameAlreadyOver)
-  }
-  let legals = @core.BoardGame::legal_moves(cur)
-  let mut found = false
-  for mv in legals {
-    if mv == action {
-      found = true
-      break
-    }
-  }
-  if !found {
-    return Err(IllegalMove(@core.BoardGame::format_move(cur, action)))
-  }
+) -> MoveRecord {
   let notation = @core.BoardGame::format_move(cur, action)
   let mover = @core.BoardGame::side_to_move(cur)
   let next_state = @core.BoardGame::apply_move(cur, action)
@@ -158,11 +143,37 @@ pub fn[G : @core.BoardGame] GameSession::play_action(
   }
   self.records.push(record)
   self.cursor += 1
-  Ok(record)
+  record
 }
 
 ///|
-/// Parses a move notation string using the game's parser and plays it if legal.
+/// Validates and plays an `@core.Action`, truncating any redo branch.
+pub fn[G : @core.BoardGame] GameSession::play_action(
+  self : GameSession[G],
+  action : @core.Action,
+) -> Result[MoveRecord, SessionError] {
+  let cur = self.current()
+  if @core.BoardGame::outcome(cur).is_terminal() {
+    return Err(GameAlreadyOver)
+  }
+  let legals = @core.BoardGame::legal_moves(cur)
+  let mut found = false
+  for mv in legals {
+    if mv == action {
+      found = true
+      break
+    }
+  }
+  if !found {
+    return Err(IllegalMove(@core.BoardGame::format_move(cur, action)))
+  }
+  Ok(self.commit_move(cur, action))
+}
+
+///|
+/// Parses a move notation string using the game's full-legality parser and plays it
+/// while preserving undo/redo history (including off-radius human moves in pruned games
+/// such as 15x15 Gomoku).
 pub fn[G : @core.BoardGame] GameSession::play_notation(
   self : GameSession[G],
   notation : String,
@@ -172,7 +183,7 @@ pub fn[G : @core.BoardGame] GameSession::play_notation(
     return Err(GameAlreadyOver)
   }
   match @core.BoardGame::parse_move(cur, notation) {
-    Some(action) => self.play_action(action)
+    Some(action) => Ok(self.commit_move(cur, action))
     None => Err(IllegalMove(notation))
   }
 }

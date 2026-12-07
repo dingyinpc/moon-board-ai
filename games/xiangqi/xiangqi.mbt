@@ -76,7 +76,50 @@ pub fn XiangqiGame::initial() -> XiangqiGame {
 }
 
 ///|
-/// Parses a standard XiangqiFEN string into a `XiangqiGame`.
+fn parse_fen_halfmove_clock(fen : String) -> Int32 {
+  let tokens : Array[String] = []
+  let cur = StringBuilder()
+  let mut has_ch = false
+  for ch in fen {
+    if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+      if has_ch {
+        tokens.push(cur.to_string())
+        cur.reset()
+        has_ch = false
+      }
+    } else {
+      cur.write_char(ch)
+      has_ch = true
+    }
+  }
+  if has_ch {
+    tokens.push(cur.to_string())
+  }
+  // Standard 6-field XiangqiFEN: <board> <side> - - <halfmove_clock> <fullmove>
+  if tokens.length() >= 6 {
+    let field = tokens[4]
+    if field.length() > 0 {
+      let mut val = 0
+      let mut valid = true
+      for ch in field {
+        let d = ch.to_int() - '0'.to_int()
+        if d < 0 || d > 9 {
+          valid = false
+          break
+        }
+        val = val * 10 + d
+      }
+      if valid {
+        return val
+      }
+    }
+  }
+  0
+}
+
+///|
+/// Parses a standard XiangqiFEN string into a `XiangqiGame` (including optional
+/// halfmove no-capture clock for 60-move draw adjudication).
 pub fn XiangqiGame::from_fen(fen : String) -> Result[XiangqiGame, String] {
   match @xq.parse_fen(fen) {
     Ok(board) => {
@@ -87,7 +130,7 @@ pub fn XiangqiGame::from_fen(fen : String) -> Result[XiangqiGame, String] {
         rep_hashes: [hash],
         movers: [],
         checks: [],
-        non_capture_plies: 0,
+        non_capture_plies: parse_fen_halfmove_clock(fen),
       })
     }
     Err(err) => Err(err.to_string())

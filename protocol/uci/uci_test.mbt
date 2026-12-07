@@ -130,11 +130,34 @@ test "UCI searchmoves restricts root moves without polluting TT, plus mate/Multi
   let mpv_bm = mpv_out[mpv_out.length() - 1]
   assert_true(mpv_bm.has_prefix("bestmove "))
   assert_true(mpv_bm.contains(" ponder "))
-  assert_eq(uci.handle_line("register later").0, ["registration ok"])
+  assert_eq(uci.handle_line("register later").0, [
+    "registration checking", "registration ok",
+  ])
   ignore(uci.handle_line("debug on"))
   let (dbg_ready, _) = uci.handle_line("isready")
   assert_true(
     dbg_ready.length() == 2 && dbg_ready[0].has_prefix("info string debug:"),
   )
   ignore(uci.handle_line("debug off"))
+  // Pure-MoonBit incremental `go ponder` -> `ponderhit` tightens limits cleanly
+  ignore(uci.handle_line("setoption name MultiPV value 1"))
+  ignore(uci.handle_line("position startpos moves e2e4 c7c5"))
+  ignore(uci.begin_line("go ponder wtime 1000 btime 1000 movestogo 10"))
+  assert_true(uci.is_searching())
+  let (_, d1_done) = uci.step_search()
+  assert_true(!d1_done)
+  let (hit_out, _) = uci.handle_line("ponderhit")
+  if hit_out.length() == 0 {
+    let mut finished = false
+    let mut final_lines : Array[String] = []
+    while !finished {
+      let (step_lines, done) = uci.step_search()
+      final_lines = step_lines
+      finished = done
+    }
+    assert_true(final_lines[final_lines.length() - 1].has_prefix("bestmove "))
+  } else {
+    assert_true(hit_out[hit_out.length() - 1].has_prefix("bestmove "))
+  }
+  assert_true(!uci.is_searching())
 }

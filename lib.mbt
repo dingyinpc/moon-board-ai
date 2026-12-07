@@ -42,7 +42,7 @@ pub fn xiangqi_session_from_fen(
 }
 
 ///|
-/// Creates a UCI (April 2006 core) protocol session for International Chess.
+/// Creates a UCI (April 2006) protocol session for International Chess.
 pub fn new_uci_session(
   default_depth~ : Int32 = 3,
   mcts_sims~ : Int32 = 300,
@@ -51,7 +51,7 @@ pub fn new_uci_session(
 }
 
 ///|
-/// Creates a UCCI (v3.0 core) protocol session for Chinese Chess (Xiangqi).
+/// Creates a UCCI (v3.0) protocol session for Chinese Chess (Xiangqi).
 pub fn new_ucci_session(
   default_depth~ : Int32 = 3,
   mcts_sims~ : Int32 = 200,

@@ -209,6 +209,8 @@ export async function runProtocolEntry(mode, entryFileUrl) {
   let busyIsPonder = false;
   let busyPonderBudgetMs = null;
   let busyStopReceived = false;
+  let busyDrawOnPonderhit = false;
+  let lastStreamedScore = 1;
   let deferredDone = null;
   let activeTimer = null;
   let workerExited = false;
@@ -245,7 +247,16 @@ export async function runProtocolEntry(mode, entryFileUrl) {
   function finishDone(msg) {
     clearActiveTimer();
     deferredDone = null;
-    for (const out of msg.lines) {
+    for (let out of msg.lines) {
+      if (
+        mode === "ucci" &&
+        busyDrawOnPonderhit &&
+        out.startsWith("bestmove ") &&
+        !out.endsWith(" draw") &&
+        lastStreamedScore <= 0
+      ) {
+        out = out + " draw";
+      }
       process.stdout.write(out + "\n");
     }
     busy = false;
@@ -254,6 +265,8 @@ export async function runProtocolEntry(mode, entryFileUrl) {
     busyIsPonder = false;
     busyPonderBudgetMs = null;
     busyStopReceived = false;
+    busyDrawOnPonderhit = false;
+    lastStreamedScore = 1;
     if (msg.quit) {
       shutdown(0);
       return;
@@ -291,6 +304,10 @@ export async function runProtocolEntry(mode, entryFileUrl) {
   worker.on("message", (msg) => {
     if (!msg) return;
     if (msg.type === "out") {
+      if (mode === "ucci") {
+        const m = msg.line.match(/\bscore\s+(-?\d+)\b/);
+        if (m) lastStreamedScore = Number.parseInt(m[1], 10);
+      }
       process.stdout.write(msg.line + "\n");
       return;
     }
@@ -377,6 +394,9 @@ export async function runProtocolEntry(mode, entryFileUrl) {
     if (cmd === "ponderhit") {
       if (busy && busyIsGo && busyIsPonder) {
         busyIsPonder = false;
+        if (mode === "ucci" && tokens.length >= 2 && tokens[1].toLowerCase() === "draw") {
+          busyDrawOnPonderhit = true;
+        }
         if (deferredDone !== null) {
           finishDone(deferredDone);
         } else {

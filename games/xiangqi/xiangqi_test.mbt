@@ -59,4 +59,10 @@ test "Xiangqi special rules: flying-general, stalemate loss, and perpetual check
   assert_eq(after_pc.long_check_loser(), Some(@core.Side::First))
   assert_eq(after_pc.outcome(), @core.GameOutcome::Win(@core.Side::Second))
   assert_true(after_pc.parse_move("e1d1") is None)
+  // 60-move (120 halfmove) no-capture draw parsed directly from XiangqiFEN clock field
+  let draw60 = @xiangqi.XiangqiGame::from_fen(
+    "4k4/9/9/9/9/9/9/9/9/4K4 w - - 120 61",
+  ).unwrap()
+  assert_eq(draw60.outcome(), @core.GameOutcome::Draw)
+  assert_eq(draw60.legal_moves().length(), 0)
 }

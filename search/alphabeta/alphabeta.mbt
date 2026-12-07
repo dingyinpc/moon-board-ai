@@ -68,6 +68,7 @@ pub fn AlphaBetaConfig::new(
 pub struct SearchCtx {
   tt : @tt.TranspositionTable
   config : AlphaBetaConfig
+  mut max_nodes_limit : Int32
   mut nodes : Int32
   mut qnodes : Int32
   mut aborted : Bool
@@ -85,6 +86,7 @@ fn SearchCtx::new(
   {
     tt,
     config,
+    max_nodes_limit: config.max_nodes,
     nodes: 0,
     qnodes: 0,
     aborted: false,
@@ -103,7 +105,7 @@ fn SearchCtx::check_budget(self : SearchCtx) -> Bool {
     self.aborted = true
     return true
   }
-  if self.config.max_nodes > 0 && self.nodes >= self.config.max_nodes {
+  if self.max_nodes_limit > 0 && self.nodes >= self.max_nodes_limit {
     self.aborted = true
     return true
   }
@@ -595,6 +597,7 @@ pub struct IncrementalSearch[G] {
   top_k : Int32
   is_filtered : Bool
   mate_target : Int32
+  mut max_depth_limit : Int32
   mut next_depth : Int32
   mut completed_depth : Int32
   mut last_best_action : @core.Action
@@ -621,6 +624,7 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
       top_k: 0,
       is_filtered,
       mate_target,
+      max_depth_limit: self.config.max_depth,
       next_depth: 1,
       completed_depth: 0,
       last_best_action: @core.Action::none(),
@@ -642,6 +646,7 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
       top_k: 0,
       is_filtered,
       mate_target,
+      max_depth_limit: self.config.max_depth,
       next_depth: 1,
       completed_depth: 0,
       last_best_action: @core.Action::none(),
@@ -667,12 +672,33 @@ pub fn[G : @core.EvaluatableGame] AlphaBetaEngine::start_incremental(
     top_k,
     is_filtered,
     mate_target,
+    max_depth_limit: self.config.max_depth,
     next_depth: 1,
     completed_depth: 0,
     last_best_action: ordered_root[0],
     last_best_score: 0,
     last_top: [],
     finished: false,
+  }
+}
+
+///|
+/// Tightens depth/node limits on an active search (used for UCI/UCCI `ponderhit`
+/// transitions from unbounded background pondering to a timed search budget).
+pub fn[G] IncrementalSearch::update_limits(
+  self : IncrementalSearch[G],
+  max_depth : Int32,
+  max_nodes : Int32,
+) -> Unit {
+  if max_depth >= 1 {
+    self.max_depth_limit = max_depth
+  }
+  if max_nodes >= 0 {
+    self.ctx.max_nodes_limit = max_nodes
+  }
+  if self.completed_depth >= self.max_depth_limit ||
+    (self.ctx.max_nodes_limit > 0 && self.ctx.nodes >= self.ctx.max_nodes_limit) {
+    self.finished = true
   }
 }
 
@@ -691,7 +717,7 @@ pub fn[G : @core.BoardGame] IncrementalSearch::current_result(
   build_ab_result(
     self.game,
     self.engine.tt,
-    self.engine.config.max_depth,
+    self.max_depth_limit,
     self.top_k,
     self.completed_depth,
     self.last_best_action,
@@ -711,7 +737,7 @@ pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(
   if self.finished {
     return true
   }
-  if self.next_depth > self.engine.config.max_depth {
+  if self.next_depth > self.max_depth_limit {
     self.finished = true
     return true
   }
@@ -766,7 +792,7 @@ pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(
     }
   }
   self.next_depth += 1
-  if self.next_depth > self.engine.config.max_depth {
+  if self.next_depth > self.max_depth_limit {
     self.finished = true
     return true
   }

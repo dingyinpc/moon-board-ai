@@ -1,10 +1,37 @@
 # moon-board-ai
 
+[![CI](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Targets](https://img.shields.io/badge/MoonBit-wasm--gc%20%7C%20wasm%20%7C%20js-7c3aed.svg)](.github/workflows/ci.yml)
 
 **`dingyinpc/moon-board-ai`** 是一个用 **MoonBit** 编写的**游戏无关（Game-Agnostic）通用棋类博弈 AI 搜索引擎、游戏开发 SDK 与多算法自动评测竞技场**。
 
 核心搜索层、SDK 与 Arena 层采用纯 MoonBit 零外部依赖设计。任意双人零和回合制棋类只需实现统一的 `@core.BoardGame` / `@core.EvaluatableGame` Trait，即可直接解锁四大搜索算法、4 档难度预设、悔棋/重做、Top-K 可解释走法提示、多算法自动竞技场、UCI/UCCI 协议以及浏览器零构建可视化对弈。
+
+---
+
+## 分层解耦架构
+
+```mermaid
+flowchart TB
+  subgraph Games["棋类适配层（实现统一 Trait 即可零改动接入全部引擎）"]
+    G1["games/chess/<br/>国际象棋 + FIDE 和棋裁决 + 参数化几何评估"]
+    G2["games/xiangqi/<br/>中国象棋 + 增量 Zobrist + 长将判负 + 中英文记谱"]
+    G3["games/gomoku/<br/>五子棋（纯自研）+ 四方向棋型评估"]
+  end
+  Core["core/ 零外部依赖核心抽象<br/>BoardGame · EvaluatableGame · Action · Rng"]
+  subgraph Search["通用博弈搜索层（完全游戏无关）"]
+    S1["search/alphabeta/<br/>ID + 静态搜索 + TT + Multi-PV + 根着过滤 + 协作中断"]
+    S2["search/mcts/<br/>确定性 UCT 蒙特卡洛树搜索"]
+    S3["search/baselines/<br/>Greedy / Random + 统一 EngineKind 调度"]
+  end
+  subgraph Apps["应用交付与协议生态"]
+    A1["sdk/ + arena/<br/>GameSession · 4 档难度 · 自动循环赛 Elo"]
+    A2["protocol/uci & ucci + bin/<br/>完整 UCI 2006 / UCCI 3.0（Worker + SharedArrayBuffer）"]
+    A3["bridge/web + web/ + tools/<br/>零构建浏览器工坊 · Python 拖入对弈 · 外部裁判"]
+  end
+  Games --> Core --> Search --> Apps
+```
 
 ---
 
@@ -188,6 +215,7 @@ bestmove d2d4
 ```text
 > ucci
 id name moon-board-ai-xiangqi 0.1.0
+id copyright MIT License (c) 2026 dingyinpc
 id author dingyinpc
 option depth type spin min 1 max 10 default 3
 option engine type combo var alphabeta var mcts var greedy var random default alphabeta

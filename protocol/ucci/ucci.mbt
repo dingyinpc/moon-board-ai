@@ -21,6 +21,9 @@ pub struct UcciSession {
   mut info_sink : (String) -> Unit
   mut has_info_sink : Bool
   mut active_search : @alphabeta.IncrementalSearch[@xiangqi.XiangqiGame]?
+  mut active_is_ponder : Bool
+  mut ponder_target_depth : Int32
+  mut ponder_target_nodes : Int32
 }
 
 ///|
@@ -29,6 +32,9 @@ priv struct UcciGoParams {
   max_nodes : Int32
   sims : Int32
   draw_offered : Bool
+  is_ponder : Bool
+  ponder_depth : Int32
+  ponder_nodes : Int32
   root_filter : Array[@core.Action]?
 }
 
@@ -81,6 +87,9 @@ pub fn UcciSession::new(
     info_sink: fn(_) { () },
     has_info_sink: false,
     active_search: None,
+    active_is_ponder: false,
+    ponder_target_depth: d,
+    ponder_target_nodes: 400000,
   }
 }
 
@@ -570,6 +579,23 @@ fn UcciSession::parse_go_params(
   let unit = if self.use_millisec { 1 } else { 1000 }
   let time_ms = if time_raw >= 0 { time_raw * unit } else { -1 }
   let inc_ms = inc_raw * unit
+  let clock_budget = if movetime >= 0 {
+    movetime * unit
+  } else if time_ms >= 0 {
+    time_ms / movestogo + inc_ms / 2
+  } else {
+    -1
+  }
+  let mut ponder_depth = self.default_depth
+  let mut ponder_nodes = 180000
+  if explicit_depth {
+    ponder_depth = depth
+    ponder_nodes = max_nodes
+  } else if clock_budget >= 0 {
+    let (td, tn) = ucci_time_to_limits(clock_budget)
+    ponder_depth = td
+    ponder_nodes = tn
+  }
   if (is_infinite || is_ponder) && !explicit_depth {
     if allow_unbounded_infinite {
       depth = 16
@@ -579,28 +605,28 @@ fn UcciSession::parse_go_params(
     }
   } else if explicit_nodes && !explicit_depth {
     depth = 16
-  } else if !explicit_depth && !explicit_nodes {
-    let budget = if movetime >= 0 {
-      movetime * unit
-    } else if time_ms >= 0 {
-      time_ms / movestogo + inc_ms / 2
+  } else if !explicit_depth && !explicit_nodes && clock_budget >= 0 {
+    if allow_unbounded_infinite {
+      depth = 10
+      max_nodes = 1200000
     } else {
-      -1
-    }
-    if budget >= 0 {
-      if allow_unbounded_infinite {
-        depth = 10
-        max_nodes = 1200000
-      } else {
-        let (td, tn) = ucci_time_to_limits(budget)
-        depth = td
-        max_nodes = tn
-      }
+      let (td, tn) = ucci_time_to_limits(clock_budget)
+      depth = td
+      max_nodes = tn
     }
   }
   let search_opt = if has_searchmoves { Some(search_actions) } else { None }
   let root_filter = self.build_root_filter(search_opt)
-  { depth, max_nodes, sims, draw_offered, root_filter, }
+  {
+    depth,
+    max_nodes,
+    sims,
+    draw_offered,
+    is_ponder,
+    ponder_depth,
+    ponder_nodes,
+    root_filter,
+  }
 }
 
 ///|
@@ -719,9 +745,13 @@ pub fn UcciSession::begin_line(
         )
         if inc.is_done() {
           self.active_draw_offer = false
+          self.active_is_ponder = false
           (self.format_final(inc.current_result(), params.draw_offered), false)
         } else {
           self.active_search = Some(inc)
+          self.active_is_ponder = params.is_ponder
+          self.ponder_target_depth = params.ponder_depth
+          self.ponder_target_nodes = params.ponder_nodes
           ([], false)
         }
       } else {
@@ -787,6 +817,7 @@ pub fn UcciSession::handle_line(
       (
         [
           "id name moon-board-ai-xiangqi 0.1.0",
+          "id copyright MIT License (c) 2026 dingyinpc",
           "id author dingyinpc",
           "option depth type spin min 1 max 10 default \{self.default_depth}",
           "option engine type combo var alphabeta var mcts var greedy var random default alphabeta",
@@ -833,12 +864,36 @@ pub fn UcciSession::handle_line(
     "probe" => (self.handle_probe(tokens), false)
     "setoption" => (self.handle_setoption(tokens), false)
     "go" => (self.handle_go(tokens), false)
-    "stop" => (self.stop_search(), false)
+    "stop" => {
+      self.active_is_ponder = false
+      (self.stop_search(), false)
+    }
     "ponderhit" => {
       if tokens.length() >= 2 && tokens[1].to_lower() == "draw" {
         self.active_draw_offer = true
       }
-      ([], false)
+      match self.active_search {
+        Some(inc) =>
+          if self.active_is_ponder {
+            self.active_is_ponder = false
+            inc.update_limits(
+              self.ponder_target_depth,
+              self.ponder_target_nodes,
+            )
+            if inc.is_done() {
+              let res = inc.current_result()
+              let draw_flag = self.active_draw_offer
+              self.active_search = None
+              self.active_draw_offer = false
+              (self.format_final(res, draw_flag), false)
+            } else {
+              ([], false)
+            }
+          } else {
+            ([], false)
+          }
+        None => ([], false)
+      }
     }
     "d" => ([self.game.render(), "Fen: \{self.game.to_fen()}"], false)
     "quit" => {

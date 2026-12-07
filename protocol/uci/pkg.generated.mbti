@@ -27,6 +27,9 @@ pub struct UciSession {
   mut info_sink : (String) -> Unit
   mut has_info_sink : Bool
   mut active_search : @alphabeta.IncrementalSearch[@chess.ChessGame]?
+  mut active_is_ponder : Bool
+  mut ponder_target_depth : Int32
+  mut ponder_target_nodes : Int32
 }
 pub fn UciSession::begin_line(Self, String) -> (Array[String], Bool)
 pub fn UciSession::current_fen(Self) -> String

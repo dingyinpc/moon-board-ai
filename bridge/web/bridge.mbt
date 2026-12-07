@@ -292,31 +292,9 @@ pub fn play_move(notation : String) -> String {
         Err(_) => Err("Illegal Xiangqi move: \{notation}")
       }
     Gomoku(sess) =>
-      // Allow human players to click any empty cell on Gomoku even outside radius-2 AI pruning
-      match sess.current().parse_move(notation) {
-        Some(act) =>
-          match sess.play_action(act) {
-            Ok(_) => Ok(())
-            Err(_) => {
-              // If outside candidate radius on Gomoku, still apply cleanly by rebuilding?
-              // Wait: check if cell is empty and play_action failed only due to candidate_radius
-              let cur = sess.current()
-              if !cur.outcome().is_terminal() {
-                let next = cur.apply_move(act)
-                if next != cur {
-                  // Replace session preserving continuity
-                  let new_sess = @sdk.GameSession::new(next)
-                  active.val = ActiveSession::Gomoku(new_sess)
-                  Ok(())
-                } else {
-                  Err("Illegal Gomoku move: \{notation}")
-                }
-              } else {
-                Err("Game is already over")
-              }
-            }
-          }
-        None => Err("Illegal Gomoku move: \{notation}")
+      match sess.play_notation(notation) {
+        Ok(_) => Ok(())
+        Err(_) => Err("Illegal Gomoku move: \{notation}")
       }
   }
   match res {

@@ -45,6 +45,7 @@ pub struct IncrementalSearch[G] {
   top_k : Int32
   is_filtered : Bool
   mate_target : Int32
+  mut max_depth_limit : Int32
   mut next_depth : Int32
   mut completed_depth : Int32
   mut last_best_action : @core.Action
@@ -56,10 +57,12 @@ pub fn[G : @core.BoardGame] IncrementalSearch::current_result(Self[G]) -> @core.
 pub fn[G] IncrementalSearch::is_done(Self[G]) -> Bool
 pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(Self[G]) -> Bool
 pub fn[G : @core.BoardGame] IncrementalSearch::stop(Self[G]) -> @core.SearchResult
+pub fn[G] IncrementalSearch::update_limits(Self[G], Int32, Int32) -> Unit
 
 pub struct SearchCtx {
   tt : @tt.TranspositionTable
   config : AlphaBetaConfig
+  mut max_nodes_limit : Int32
   mut nodes : Int32
   mut qnodes : Int32
   mut aborted : Bool

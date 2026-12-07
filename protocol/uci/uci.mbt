@@ -18,6 +18,9 @@ pub struct UciSession {
   mut info_sink : (String) -> Unit
   mut has_info_sink : Bool
   mut active_search : @alphabeta.IncrementalSearch[@chess.ChessGame]?
+  mut active_is_ponder : Bool
+  mut ponder_target_depth : Int32
+  mut ponder_target_nodes : Int32
 }
 
 ///|
@@ -26,6 +29,9 @@ priv struct UciGoParams {
   max_nodes : Int32
   sims : Int32
   mate_target : Int32
+  is_ponder : Bool
+  ponder_depth : Int32
+  ponder_nodes : Int32
   root_filter : Array[@core.Action]?
 }
 
@@ -76,6 +82,9 @@ pub fn UciSession::new(
     info_sink: fn(_) { () },
     has_info_sink: false,
     active_search: None,
+    active_is_ponder: false,
+    ponder_target_depth: d,
+    ponder_target_nodes: 500000,
   }
 }
 
@@ -519,6 +528,25 @@ fn UciSession::parse_go_params(
       i += 1
     }
   }
+  let mut ponder_depth = self.default_depth
+  let mut ponder_nodes = 350000
+  let clock_budget_ms = if movetime >= 0 {
+    movetime
+  } else if self.game.side_to_move() == @core.Side::First && wtime >= 0 {
+    wtime / movestogo + winc / 2
+  } else if self.game.side_to_move() == @core.Side::Second && btime >= 0 {
+    btime / movestogo + binc / 2
+  } else {
+    -1
+  }
+  if explicit_depth {
+    ponder_depth = depth
+    ponder_nodes = max_nodes
+  } else if clock_budget_ms >= 0 {
+    let (td, tn) = time_budget_to_search_limits(clock_budget_ms)
+    ponder_depth = td
+    ponder_nodes = tn
+  }
   if mate_target > 0 && !explicit_depth {
     let plies = mate_target * 2
     depth = if plies > 20 { 20 } else { plies }
@@ -534,29 +562,27 @@ fn UciSession::parse_go_params(
     }
   } else if explicit_nodes && !explicit_depth {
     depth = 20
-  } else if !explicit_depth && !explicit_nodes {
-    let budget_ms = if movetime >= 0 {
-      movetime
-    } else if self.game.side_to_move() == @core.Side::First && wtime >= 0 {
-      wtime / movestogo + winc / 2
-    } else if self.game.side_to_move() == @core.Side::Second && btime >= 0 {
-      btime / movestogo + binc / 2
+  } else if !explicit_depth && !explicit_nodes && clock_budget_ms >= 0 {
+    if allow_unbounded_infinite {
+      depth = 12
+      max_nodes = 1500000
     } else {
-      -1
-    }
-    if budget_ms >= 0 {
-      if allow_unbounded_infinite {
-        depth = 12
-        max_nodes = 1500000
-      } else {
-        let (td, tn) = time_budget_to_search_limits(budget_ms)
-        depth = td
-        max_nodes = tn
-      }
+      let (td, tn) = time_budget_to_search_limits(clock_budget_ms)
+      depth = td
+      max_nodes = tn
     }
   }
   let root_filter = if has_searchmoves { Some(search_actions) } else { None }
-  { depth, max_nodes, sims, mate_target, root_filter, }
+  {
+    depth,
+    max_nodes,
+    sims,
+    mate_target,
+    is_ponder,
+    ponder_depth,
+    ponder_nodes,
+    root_filter,
+  }
 }
 
 ///|
@@ -669,9 +695,13 @@ pub fn UciSession::begin_line(
           mate_target=params.mate_target,
         )
         if inc.is_done() {
+          self.active_is_ponder = false
           (self.format_final(inc.current_result()), false)
         } else {
           self.active_search = Some(inc)
+          self.active_is_ponder = params.is_ponder
+          self.ponder_target_depth = params.ponder_depth
+          self.ponder_target_nodes = params.ponder_nodes
           ([], false)
         }
       } else {
@@ -753,21 +783,46 @@ pub fn UciSession::handle_line(
       ([], false)
     }
     "isready" => (["readyok"], false)
-    "register" => (["registration ok"], false)
+    "register" => (["registration checking", "registration ok"], false)
     "ucinewgame" => {
       self.active_search = None
+      self.active_is_ponder = false
       self.game = @chess.ChessGame::startpos()
       self.ab_engine.clear_tt()
       ([], false)
     }
     "position" => {
       self.active_search = None
+      self.active_is_ponder = false
       (self.handle_position(tokens), false)
     }
     "setoption" => (self.handle_setoption(tokens), false)
     "go" => (self.handle_go(tokens), false)
-    "stop" => (self.stop_search(), false)
-    "ponderhit" => ([], false)
+    "stop" => {
+      self.active_is_ponder = false
+      (self.stop_search(), false)
+    }
+    "ponderhit" =>
+      match self.active_search {
+        Some(inc) =>
+          if self.active_is_ponder {
+            self.active_is_ponder = false
+            inc.update_limits(
+              self.ponder_target_depth,
+              self.ponder_target_nodes,
+            )
+            if inc.is_done() {
+              let res = inc.current_result()
+              self.active_search = None
+              (self.format_final(res), false)
+            } else {
+              ([], false)
+            }
+          } else {
+            ([], false)
+          }
+        None => ([], false)
+      }
     "d" => ([self.game.render(), "Fen: \{self.game.to_fen()}"], false)
     "quit" => {
       self.active_search = None

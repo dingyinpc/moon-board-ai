@@ -135,4 +135,25 @@ test "UCCI searchmoves, root banmoves, probe/pophash, hashsize, ponder, draw, an
   let (inf_stop, _) = ucci.handle_line("stop")
   assert_true(inf_stop[inf_stop.length() - 1].has_prefix("bestmove "))
   assert_true(!ucci.is_searching())
+  // UCCI 3.0 handshake exposes id copyright & pure-MoonBit `go ponder` -> `ponderhit draw`
+  let (id_out, _) = ucci.handle_line("ucci")
+  assert_true(id_out.any(fn(l) { l.has_prefix("id copyright ") }))
+  ignore(ucci.handle_line("position startpos moves h2e2 h9g7"))
+  ignore(ucci.begin_line("go ponder time 2000 movestogo 20"))
+  assert_true(ucci.is_searching())
+  ignore(ucci.step_search())
+  let (ph_out, _) = ucci.handle_line("ponderhit draw")
+  if ph_out.length() == 0 {
+    let mut done = false
+    let mut last : Array[String] = []
+    while !done {
+      let (l, d) = ucci.step_search()
+      last = l
+      done = d
+    }
+    assert_true(last[last.length() - 1].has_prefix("bestmove "))
+  } else {
+    assert_true(ph_out[ph_out.length() - 1].has_prefix("bestmove "))
+  }
+  assert_true(!ucci.is_searching())
 }
