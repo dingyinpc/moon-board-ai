@@ -218,15 +218,15 @@ uciok
 readyok
 > position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
 > go depth 3 searchmoves d1d7 g1f1
-info depth 1 score cp 523 nodes 4 pv d1d7
-info depth 2 score cp 513 nodes 26 pv d1d7 f7f5
-info depth 3 score cp 523 nodes 162 pv d1d7 f7f5 f2f4
+info depth 1 score cp 537 nodes 2 pv d1d7
+info depth 2 score cp 528 nodes 15 pv d1d7 f7f5
+info depth 3 score cp 537 nodes 87 pv d1d7 f7f5 f2f4
 bestmove d1d7
 > go depth 2
-info depth 1 score mate 1 nodes 39 pv d1d8
+info depth 1 score mate 1 nodes 22 pv d1d8
 bestmove d1d8
 > go infinite
-info depth 1 score mate 1 nodes 39 pv d1d8
+info depth 1 score mate 1 nodes 22 pv d1d8
 > isready
 readyok
 > stop
@@ -234,9 +234,10 @@ bestmove d1d8
 > position startpos moves e2e4 c7c5
 > go ponder wtime 30000 btime 30000
 > ponderhit
-info depth 1 score cp 68 nodes 62 pv d2d4
-info depth 2 score cp 38 nodes 306 pv d2d4 d7d5
-info depth 3 score cp 42 nodes 2597 pv d2d4 d7d5 f1b5
+info depth 1 score cp 68 nodes 32 pv d2d4
+info depth 2 score cp 38 nodes 226 pv d2d4 d7d5
+info depth 3 score cp 42 nodes 1469 pv d2d4 d7d5 f1b5
+info depth 4 score cp 37 nodes 3292 pv d2d4 d7d5 f1b5 b8c6
 bestmove d2d4
 > quit
 ```
@@ -260,25 +261,26 @@ ucciok
 readyok
 > position startpos
 > go depth 2 searchmoves b2e2 c3c4
-info depth 1 score 11 nodes 6 pv b2e2
-info depth 2 score 9 nodes 122 pv b2e2 b9c7
+info depth 1 score 29 nodes 4 pv b2e2
+info depth 2 score 10 nodes 112 pv b2e2 b7e7
 bestmove b2e2
 > go depth 2
-info depth 1 score 11 nodes 74 pv b0c2
-info depth 2 score 10 nodes 589 pv b0c2 b9c7
-bestmove b0c2
+info depth 1 score 29 nodes 61 pv b2e2 b7e7
+info depth 2 score 10 nodes 625 pv b2e2 b7e7
+bestmove b2e2
 > probe startpos
-pophash bestmove b0c2 exact 10 depth 2
+pophash bestmove b2e2 exact 10 depth 2
 > position startpos moves h2e2 h9g7
 > go infinite
-info depth 1 score 11 nodes 76 pv b0c2
-info depth 2 score 9 nodes 577 pv b0c2 b9c7
-info depth 3 score 11 nodes 4289 pv h0g2 b9c7 b0c2
+info depth 1 score 29 nodes 42 pv b0c2
+info depth 2 score 10 nodes 400 pv b0c2 b7e7
+info depth 3 score 12 nodes 1958 pv b0c2 b7e7 h0g2
+info depth 4 score 13 nodes 4619 pv b2c2 b7e7 h0g2 b9a7
 > isready
 readyok
 > stop
-info depth 3 score 11 nodes 4864 pv h0g2 b9c7 b2c2 i9i7
-bestmove h0g2
+info depth 4 score 13 nodes 6856 pv b2c2 b7e7 h0g2 b9a7 a0a2
+bestmove b2c2
 > quit
 bye
 ```
