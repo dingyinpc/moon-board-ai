@@ -76,18 +76,20 @@ jobs:
               assert p.returncode == 0 and any(l.startswith("bestmove ") for l in lines), (finish_cmd, lines)
           '
           python3 tools/ai_duel.py --game chess --bot-a "python3 tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python3 tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --max-plies 60
+          python3 tools/bench_moonbit_vs_python.py
 
       - name: Verify generated .mbti interfaces are up to date
         run: |
           moon info
           git diff --exit-code
 
-      - name: Run CLI showcases & Arena benchmark
+      - name: Run CLI showcases, PVS+LMR benchmark & Arena
         run: |
           moon run cmd/cli -- chess
           moon run cmd/cli -- xiangqi
           moon run cmd/cli -- gomoku
           moon run cmd/cli -- arena
+          moon run cmd/cli -- bench
           moon run cmd/cli -- uci-demo
           moon run cmd/cli -- ucci-demo
           moon run cmd/cli -- fen "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1" 2

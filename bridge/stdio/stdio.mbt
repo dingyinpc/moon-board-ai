@@ -21,6 +21,36 @@ let ref_state : Ref[RefereeState] = Ref(
 )
 
 ///|
+let neon_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
+  @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=4,
+      max_nodes=350000,
+      tt_size_pow2=16,
+      top_k=1,
+      use_pvs=true,
+      use_lmr=true,
+      use_aspiration=true,
+    ),
+  ),
+)
+
+///|
+let hydrogen_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
+  @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=4,
+      max_nodes=400000,
+      tt_size_pow2=16,
+      top_k=1,
+      use_pvs=true,
+      use_lmr=true,
+      use_aspiration=true,
+    ),
+  ),
+)
+
+///|
 fn escape_json(s : String) -> String {
   let buf = StringBuilder()
   for ch in s {
@@ -235,4 +265,276 @@ pub fn referee_step(notation : String) -> String {
     Ok(mv) => serialize_referee_state(true, "", mv)
     Err(err) => serialize_referee_state(false, err, "")
   }
+}
+
+///|
+fn split_csv(csv : String) -> Array[String] {
+  let out : Array[String] = []
+  let cur = StringBuilder()
+  let mut has_ch = false
+  for ch in csv {
+    if ch == ',' || ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+      if has_ch {
+        out.push(cur.to_string())
+        cur.reset()
+        has_ch = false
+      }
+    } else {
+      cur.write_char(ch)
+      has_ch = true
+    }
+  }
+  if has_ch {
+    out.push(cur.to_string())
+  }
+  out
+}
+
+///|
+fn join_pv(items : Array[String]) -> String {
+  let buf = StringBuilder()
+  for i in 0..<items.length() {
+    if i > 0 {
+      buf.write_string(" ")
+    }
+    buf.write_string(items[i])
+  }
+  buf.to_string()
+}
+
+///|
+fn encode_engine_move(
+  mv : String,
+  score : Int32,
+  depth : Int32,
+  nodes : Int32,
+  pv : String,
+  thought : String,
+) -> String {
+  "{\"move\":\"\{escape_json(mv)}\",\"score\":\{score},\"depth\":\{depth},\"nodes\":\{nodes},\"pv\":\"\{escape_json(pv)}\",\"thought\":\"\{escape_json(thought)}\"}"
+}
+
+///|
+fn select_profile_engine(
+  profile : String,
+  depth : Int32,
+  max_nodes : Int32,
+) -> @alphabeta.AlphaBetaEngine {
+  let is_h = profile.trim().to_owned().to_lower() == "hydrogen"
+  let base = if is_h { hydrogen_ab.val } else { neon_ab.val }
+  let d = if depth < 1 { 3 } else if depth > 10 { 10 } else { depth }
+  let n = if max_nodes <= 0 { 350000 } else { max_nodes }
+  base.with_config(
+    @alphabeta.AlphaBetaConfig::new(
+      max_depth=d,
+      max_nodes=n,
+      tt_size_pow2=16,
+      top_k=1,
+      use_pvs=true,
+      use_lmr=true,
+      use_aspiration=true,
+    ),
+  )
+}
+
+///|
+/// Clears persistent transposition tables for a named flagship profile (`"neon"` / `"hydrogen"`).
+#export_name("engine_reset")
+pub fn engine_reset(profile : String) -> Unit {
+  let p = profile.trim().to_owned().to_lower()
+  if p == "hydrogen" {
+    hydrogen_ab.val.clear_tt()
+  } else if p == "neon" {
+    neon_ab.val.clear_tt()
+  } else {
+    neon_ab.val.clear_tt()
+    hydrogen_ab.val.clear_tt()
+  }
+}
+
+///|
+/// Native MoonBit flagship Chess search (Opening Book + PVS + Aspiration + LMR + History + Bitboard Eval).
+#export_name("engine_search_chess")
+pub fn engine_search_chess(
+  fen : String,
+  history_csv : String,
+  apply_history : Bool,
+  profile : String,
+  depth : Int32,
+  max_nodes : Int32,
+) -> String {
+  let clean_fen = fen.trim().to_owned()
+  let mut game = if clean_fen.length() > 0 {
+    match @chess.ChessGame::from_fen(clean_fen) {
+      Ok(g) => g
+      Err(e) =>
+        return encode_engine_move("", 0, 0, 0, "", "Invalid Chess FEN: \{e}")
+    }
+  } else {
+    @chess.ChessGame::startpos()
+  }
+  let hist = split_csv(history_csv)
+  if apply_history {
+    for mv_s in hist {
+      match game.parse_move(mv_s) {
+        Some(act) => game = game.apply_move(act)
+        None => ()
+      }
+    }
+  }
+  let tag = if profile.to_lower() == "hydrogen" {
+    "MoonBit Hydrogen"
+  } else {
+    "MoonBit Neon"
+  }
+  if hist.length() <= 10 {
+    match
+      game.opening_book_move(
+        hist,
+        style=profile,
+        seed=hist.length().to_uint64(),
+      ) {
+      Some((_, uci, note)) =>
+        return encode_engine_move(
+          uci,
+          15,
+          0,
+          1,
+          uci,
+          "[\{tag} 开局库] \{note} -> \{uci}",
+        )
+      None => ()
+    }
+  }
+  let eng = select_profile_engine(profile, depth, max_nodes)
+  let res = eng.search(game)
+  let pv = join_pv(res.pv_notations)
+  let thought = "[\{tag} PVS+LMR] depth=\{res.stats.completed_depth} nodes=\{res.stats.nodes} score=\{res.score} pv=\{pv}"
+  encode_engine_move(
+    res.best_notation,
+    res.score,
+    res.stats.completed_depth,
+    res.stats.nodes,
+    pv,
+    thought,
+  )
+}
+
+///|
+/// Native MoonBit flagship Xiangqi search (Opening Book + PVS + LMR + History + Strategic Eval).
+#export_name("engine_search_xiangqi")
+pub fn engine_search_xiangqi(
+  fen : String,
+  history_csv : String,
+  apply_history : Bool,
+  profile : String,
+  depth : Int32,
+  max_nodes : Int32,
+) -> String {
+  let clean_fen = fen.trim().to_owned()
+  let mut game = if clean_fen.length() > 0 {
+    match @xiangqi.XiangqiGame::from_fen(clean_fen) {
+      Ok(g) => g
+      Err(e) =>
+        return encode_engine_move("", 0, 0, 0, "", "Invalid Xiangqi FEN: \{e}")
+    }
+  } else {
+    @xiangqi.XiangqiGame::initial()
+  }
+  let hist = split_csv(history_csv)
+  if apply_history {
+    for mv_s in hist {
+      match game.parse_move(mv_s) {
+        Some(act) => game = game.apply_move(act)
+        None => ()
+      }
+    }
+  }
+  let tag = if profile.to_lower() == "hydrogen" {
+    "MoonBit Hydrogen"
+  } else {
+    "MoonBit Neon"
+  }
+  if hist.length() <= 8 {
+    match
+      game.opening_book_move(
+        hist,
+        style=profile,
+        seed=hist.length().to_uint64(),
+      ) {
+      Some((_, iccs, note)) =>
+        return encode_engine_move(
+          iccs,
+          15,
+          0,
+          1,
+          iccs,
+          "[\{tag} 象棋开局库] \{note} -> \{iccs}",
+        )
+      None => ()
+    }
+  }
+  let eng = select_profile_engine(profile, depth, max_nodes)
+  let res = eng.search(game)
+  let pv = join_pv(res.pv_notations)
+  let cn = match res.best_action {
+    Some(act) => game.format_move_chinese(act)
+    None => ""
+  }
+  let thought = "[\{tag} 象棋 PVS+LMR] \{cn} (\{res.best_notation}) depth=\{res.stats.completed_depth} nodes=\{res.stats.nodes} score=\{res.score}"
+  encode_engine_move(
+    res.best_notation,
+    res.score,
+    res.stats.completed_depth,
+    res.stats.nodes,
+    pv,
+    thought,
+  )
+}
+
+///|
+/// Native MoonBit flagship Gomoku search (Instant Threat + VCF Solver + PVS + LMR + History).
+#export_name("engine_search_gomoku")
+pub fn engine_search_gomoku(
+  size : Int32,
+  cells_str : String,
+  first_to_move : Bool,
+  profile : String,
+  depth : Int32,
+  max_nodes : Int32,
+) -> String {
+  let turn : @core.Side = if first_to_move { First } else { Second }
+  let game = @gomoku.GomokuGame::from_cells(size, cells_str, turn)
+  let tag = if profile.to_lower() == "hydrogen" {
+    "MoonBit Hydrogen"
+  } else {
+    "MoonBit Neon"
+  }
+  let vcf_d = if profile.to_lower() == "hydrogen" { 12 } else { 10 }
+  match game.find_tactical_move(vcf_depth=vcf_d) {
+    Some((act, sc, reason)) => {
+      let mv = game.format_move(act)
+      return encode_engine_move(
+        mv,
+        sc,
+        1,
+        1,
+        mv,
+        "[\{tag} 战术/VCF] \{reason} -> \{mv}",
+      )
+    }
+    None => ()
+  }
+  let eng = select_profile_engine(profile, depth, max_nodes)
+  let res = eng.search(game)
+  let pv = join_pv(res.pv_notations)
+  let thought = "[\{tag} 五子棋 PVS] depth=\{res.stats.completed_depth} nodes=\{res.stats.nodes} score=\{res.score} pv=\{pv}"
+  encode_engine_move(
+    res.best_notation,
+    res.score,
+    res.stats.completed_depth,
+    res.stats.nodes,
+    pv,
+    thought,
+  )
 }

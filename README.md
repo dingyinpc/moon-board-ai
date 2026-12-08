@@ -40,7 +40,7 @@ flowchart TB
 ### 1. 统一 Trait 抽象与四大搜索算法
 - **`core/`**：定义 `BoardGame`、`EvaluatableGame`、紧凑整数 `Action`、`SearchResult / SearchStats / ScoredMove` 以及跨后端确定性 `Rng`（XorShift64*）。
 - **`search/tt/`**：通用确定性 `ZobristTable` 与深度优先替换固定容量置换表 `TranspositionTable`（含将杀分 ply 归一化）。
-- **`search/alphabeta/`**：Negamax + Alpha-Beta 剪枝 + 迭代加深（Iterative Deepening）+ 静态搜索（Quiescence Search）+ 置换表 + MVV-LVA / Killer 走法排序 + **Multi-PV Top-K 精确评分与主变路径（PV）提取**。
+- **`search/alphabeta/`**：**PVS（主变搜索）+ Aspiration Windows（非对称期望窗口）+ LMR（晚着缩减）+ History 历史启发** + 迭代加深 + 静态搜索 + 置换表 + MVV-LVA / Killer 走法排序 + **Multi-PV Top-K 精确评分与主变路径（PV）提取** + 根节点 `root_moves_filter` 与协作中断。
 - **`search/mcts/`**：确定性 UCT 蒙特卡洛树搜索，无需手写启发式评估也可搜索任意 `BoardGame`，输出根节点访问量分布与胜率估计。
 - **`search/baselines/`**：1 层启发式 `Greedy`（支持可控噪声模拟新手失误）、确定性 `Random` 基准与统一 `EngineKind` 四引擎调度器。
 
@@ -49,10 +49,10 @@ flowchart TB
 - **`arena/`**：多算法自动互打竞技场，支持自动交换先后手、全循环赛（Round-Robin）、先手胜率统计、平均每步节点数、Elo 差估算以及 Markdown / JSON 报表一键导出。
 
 ### 3. 三大棋类 + UCI / UCCI 协议 + 浏览器可视化对战台
-- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、中残局平滑插值参数化几何评估、双象加分、MVV-LVA 与静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
-- **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）与困毙判负**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何位置评估与 **完整 UCCI（v3.0）必需交互协议**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec` 与异步 `go infinite` / `stop`）。
-- **五子棋（`games/gomoku/`，纯自研）**：支持 `9×9 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估（连五/活四/冲四/活三/眠三/活二）与急所排序。
-- **浏览器可视化 Python 对弈工坊（`bridge/web/` + `web/` + `tools/web_studio.py`）**：利用 MoonBit `foreign_library` 编译为单文件 ES Module，零前端构建依赖即可在浏览器内切换三款棋；支持**一键导入内置 Python 示例脚本或直接拖入任意 `.py` 脚本**（自动识别 `def choose_move(state)` 与 UCI/UCCI 协议），实现**人机一步步对弈**与 **MoonBit vs Python 实时可视化步进观战**，同步展示评估条、PV 主变、Top-K 候选评分与每步真实脚本通信日志，页面下方附带残局实验室与自定义 FEN 加载。
+- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、**零堆分配 `UInt64` 位棋盘结构评估**（中残局平滑插值、双象、叠兵/孤兵/通路兵、开放线车、王翼兵盾）、纯 MoonBit 经典开局库（`book.mbt`）、伪合法优先吃子静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
+- **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）、困毙判负与 FEN 60 回合自然限着**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何与战略评估（**士象全防线、双过河兵联动、中炮牵制、肋道车**）、纯 MoonBit 象棋开局库（`book.mbt`）与 **完整 UCCI（v3.0）必需交互协议**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec`、`go depth infinite` 与异步 `stop`）。
+- **五子棋（`games/gomoku/`，纯自研）**：支持 `5×5 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估与 **纯 MoonBit 瞬时杀招及 VCF（连续冲四绝杀）求解器（`vcf.mbt`）**。
+- **浏览器可视化对弈工坊与 MoonBit 旗舰引擎桥接（`bridge/web/` + `bridge/stdio/` + `bin/moon-engine.mjs` + `web/` + `tools/`）**：利用 MoonBit `foreign_library` 编译为单文件 ES Module，零前端构建依赖即可在浏览器内切换三款棋；内置的 `Neon` / `Hydrogen` 三棋旗舰对弈配置均已**由纯 MoonBit 原生编译驱动**，同时保留拖入任意外部 `.py` 脚本（自动识别 `def choose_move(state)` 与 UCI/UCCI 协议）的能力，支持**人机一步步对弈**与 **MoonBit vs Python 实时可视化步进观战**。
 
 ---
 
@@ -88,7 +88,34 @@ moon-board-ai/
 
 ---
 
-## 实测 Arena 基准示例（`moon run cmd/cli -- arena`）
+## 实测基准：PVS+LMR 剪枝效率 & MoonBit vs 纯 Python 性能/棋力对比
+
+### 1. MoonBit 内部搜索剪枝实测（`moon run cmd/cli -- bench`）
+
+对比普通 Negamax Alpha-Beta 与升级后的 **PVS + 非对称 Aspiration Windows + LMR + History 启发**（同深度 `d=4`、同零分配位棋盘评估）：
+
+| 测试局面 | Plain AB 节点数 | PVS+LMR+History 节点数 | 节点削减 | 最佳着法 |
+| :--- | ---: | ---: | ---: | :---: |
+| 西西里开放局（`d=4`） | 6,872 | **3,971** | **-42%** | `f1c4` |
+| 后翼弃兵中局（`d=4`） | 13,896 | **7,192** | **-48%** | `e1g1` |
+| 强制两步杀残局（`d=4`） | 962 | **937** | **-2%** | `e2e8` |
+
+### 2. 编译态 MoonBit vs 纯 Python Alpha-Beta 实测（`python tools/bench_moonbit_vs_python.py`）
+
+将原本 3,700+ 行纯 Python 引擎核心全部用纯 MoonBit 原生重写后，与同深度纯 Python Alpha-Beta 基线（`tools/bots/py_ab_baseline.py`，甚至未开静态搜索）在相同局面上直测：
+
+| 测试局面 | MoonBit 耗时（含静态搜索+位棋盘评估） | 纯 Python 基线耗时 | 加速比 |
+| :--- | ---: | ---: | ---: |
+| 西西里防御（`d=3`） | **106.3 ms**（1,808 nodes） | 199.7 ms（1,422 nodes） | **1.9×** |
+| 后翼弃兵中局（`d=3`） | **125.9 ms**（2,988 nodes） | 321.2 ms（1,678 nodes） | **2.5×** |
+| 战术两步杀（`d=4`） | **23.6 ms**（937 nodes） | 587.9 ms（4,053 nodes） | **24.9×** |
+| **总耗时对比** | **255.9 ms** | **1,108.8 ms** | **4.3× 更快** |
+
+**同深度实战对弈（`python tools/ai_duel.py --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --bot-b "python tools/bots/py_ab_baseline.py" --games 2 --depth 3`）：**
+- **比分**：`MoonBit-Neon` **2 - 0 - 0** 完胜 `PyAlphaBeta`（白方 57 步将杀、黑方 46 步将杀，预估 **Elo +400**，零弃权）。
+- **每步平均耗时**：`MoonBit-Neon` **67.3 ms/步** vs `PyAlphaBeta` **144.3 ms/步**（速度超 **2.1×** 且棋力大幅领先）。
+
+### 3. Arena 四算法自动循环赛基准（`moon run cmd/cli -- arena`）
 
 9×9 五子棋四引擎换先循环赛（每对 2 局，共 12 局）：
 
@@ -124,8 +151,12 @@ moon run cmd/cli -- chess
 moon run cmd/cli -- xiangqi
 moon run cmd/cli -- gomoku
 moon run cmd/cli -- arena
+moon run cmd/cli -- bench
 moon run cmd/cli -- uci-demo
 moon run cmd/cli -- ucci-demo
+
+# 一键复现编译态 MoonBit vs 纯 Python 速度对比基准
+python tools/bench_moonbit_vs_python.py
 
 # 直接分析任意国际象棋 FEN / 中国象棋 XiangqiFEN 残局
 moon run cmd/cli -- fen "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1" 4

@@ -47,14 +47,20 @@ BUILTIN_CATALOG = [
     {
         "id": "builtin:gemini_4_neon_bot.py",
         "filename": "gemini_4_neon_bot.py",
-        "label": "Gemini 4 Neon（旗舰三棋引擎）",
-        "description": "由 Gemini 4 Neon 编写：完整三棋规则 + 开局库 + 迭代加深 Alpha-Beta + 静态搜索 + 置换表 + 五子棋威胁空间搜索",
+        "label": "MoonBit Neon（原生编译三棋旗舰）",
+        "description": "核心 100% 由 MoonBit 编译驱动：PVS+Aspiration+LMR+History 搜索 + 位棋盘结构评估 + 象棋士象全/中炮 + 五子棋 VCF 绝杀 + 经典开局库",
     },
     {
         "id": "builtin:gemini_4_hydrogen_bot.py",
         "filename": "gemini_4_hydrogen_bot.py",
-        "label": "Gemini 4 Hydrogen（旗舰三棋引擎）",
-        "description": "由 Gemini 4 Hydrogen 编写：Zobrist 置换表 + PVS 主变搜索 + 期望窗口 + 历史启发 + 将军延伸 + 机动性/士象全评估",
+        "label": "MoonBit Hydrogen（动态攻杀三棋旗舰）",
+        "description": "核心 100% 由 MoonBit 编译驱动：动态反击开局库 + PVS/LMR 深度裁剪 + 12 步五子棋 VCF 求解，适合与 Neon 互弈评测",
+    },
+    {
+        "id": "builtin:py_ab_baseline.py",
+        "filename": "py_ab_baseline.py",
+        "label": "纯 Python Alpha-Beta 基线（速度对比）",
+        "description": "纯 Python 实现的国际象棋 Alpha-Beta 对照基线，用于与 MoonBit 原生引擎同深度直测节点吞吐加速比与棋力差",
     },
     {
         "id": "builtin:py_greedy_bot.py",

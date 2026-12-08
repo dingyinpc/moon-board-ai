@@ -264,6 +264,68 @@ fn run_arena_demo() -> Unit {
 }
 
 ///|
+fn run_bench_demo() -> Unit {
+  println(
+    "moon-board-ai | Native MoonBit PVS + Aspiration + LMR + History Benchmark\n",
+  )
+  let positions : Array[(String, String, Int32)] = [
+    (
+      "Sicilian Open (d=4)", "r1bqkbnr/pp1ppppp/2n5/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+      4,
+    ),
+    (
+      "Middlegame Queen's Gambit (d=4)", "r1bqk2r/pp2bppp/2n1pn2/2pp4/3P4/2NBPN2/PPP2PPP/R1BQK2R w KQkq - 2 7",
+      4,
+    ),
+    ("Forced Mate-in-2 (d=4)", "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1", 4),
+  ]
+  println(
+    "| Position | Plain AB Nodes | PVS+LMR+History Nodes | Node Reduction | Best Move |",
+  )
+  println("| :--- | ---: | ---: | ---: | :---: |")
+  for item in positions {
+    let (label, fen, d) = item
+    let g = @chess.ChessGame::from_fen(fen).unwrap()
+    let plain = @alphabeta.search(
+      g,
+      config=@alphabeta.AlphaBetaConfig::new(
+        max_depth=d,
+        max_nodes=800000,
+        top_k=1,
+        use_pvs=false,
+        use_lmr=false,
+        use_aspiration=false,
+      ),
+    )
+    let pvs = @alphabeta.search(
+      g,
+      config=@alphabeta.AlphaBetaConfig::new(
+        max_depth=d,
+        max_nodes=800000,
+        top_k=1,
+        use_pvs=true,
+        use_lmr=true,
+        use_aspiration=true,
+      ),
+    )
+    let saved_str = if plain.stats.nodes > 0 {
+      let pct = (plain.stats.nodes - pvs.stats.nodes) * 100 / plain.stats.nodes
+      if pct >= 0 {
+        "-\{pct}%"
+      } else {
+        "+\{-pct}%"
+      }
+    } else {
+      "0%"
+    }
+    println(
+      "| \{label} | \{plain.stats.nodes} | \{pvs.stats.nodes} | \{saved_str} | `\{pvs.best_notation}` |",
+    )
+  }
+  println("")
+}
+
+///|
 fn main {
   let args = @env.args()
   if args.length() <= 1 {
@@ -280,6 +342,7 @@ fn main {
     "uci-demo" => run_uci_demo()
     "ucci-demo" => run_ucci_demo()
     "arena" => run_arena_demo()
+    "bench" => run_bench_demo()
     "fen" =>
       if args.length() >= 3 {
         let depth = if args.length() >= 4 {
@@ -319,6 +382,9 @@ fn main {
       )
       println(
         "  moon run cmd/cli -- arena                Run 4-algorithm Arena benchmark",
+      )
+      println(
+        "  moon run cmd/cli -- bench                Run Plain AB vs PVS+LMR+History benchmark",
       )
       println(
         "  moon run cmd/cli -- fen \"<FEN>\" [d]      Analyze an International Chess FEN",

@@ -6,6 +6,7 @@ import {
   "dingyinpc/moon-board-ai/protocol/ucci",
   "dingyinpc/moon-board-ai/protocol/uci",
   "dingyinpc/moon-board-ai/sdk",
+  "dingyinpc/moon-board-ai/search/alphabeta",
 }
 
 pkgtype(kind: "foreign_library")

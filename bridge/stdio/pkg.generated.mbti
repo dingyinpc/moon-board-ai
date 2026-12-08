@@ -2,6 +2,14 @@
 package "dingyinpc/moon-board-ai/bridge/stdio"
 
 // Values
+pub fn engine_reset(String) -> Unit
+
+pub fn engine_search_chess(String, String, Bool, String, Int32, Int32) -> String
+
+pub fn engine_search_gomoku(Int32, String, Bool, String, Int32, Int32) -> String
+
+pub fn engine_search_xiangqi(String, String, Bool, String, Int32, Int32) -> String
+
 pub fn referee_new(String, String) -> String
 
 pub fn referee_step(String) -> String

@@ -372,8 +372,49 @@ pub fn compute_ai(
       } else {
         sess.hint(engine)
       }
-    Gomoku(sess) =>
-      if apply_move {
+    Gomoku(sess) => {
+      // Check instant tactical win/block/VCF in pure MoonBit before deep search
+      let cur = sess.current()
+      let use_vcf = match engine {
+        AlphaBeta(_) => true
+        _ => false
+      }
+      if use_vcf {
+        match cur.find_tactical_move() {
+          Some((act, sc, _)) => {
+            let notation = cur.format_move(act)
+            let vcf_res : @core.SearchResult = {
+              best_action: Some(act),
+              best_notation: notation,
+              score: sc,
+              pv: [act],
+              pv_notations: [notation],
+              top_moves: [@core.ScoredMove::new(act, notation, sc)],
+              stats: {
+                nodes: 1,
+                qnodes: 0,
+                tt_hits: 0,
+                tt_cutoffs: 0,
+                completed_depth: 1,
+                simulations: 0,
+              },
+            }
+            if apply_move {
+              ignore(sess.play_action(act))
+            }
+            vcf_res
+          }
+          None =>
+            if apply_move {
+              match sess.ai_move(engine) {
+                Ok((_, r)) => r
+                Err(_) => @core.SearchResult::empty()
+              }
+            } else {
+              sess.hint(engine)
+            }
+        }
+      } else if apply_move {
         match sess.ai_move(engine) {
           Ok((_, r)) => r
           Err(_) => @core.SearchResult::empty()
@@ -381,6 +422,7 @@ pub fn compute_ai(
       } else {
         sess.hint(engine)
       }
+    }
   }
   serialize_search_response(res)
 }
