@@ -25,6 +25,7 @@ let game = "chess";
 let aiEngine = "neon";
 let aiParam = 3;
 let humanFirst = true;
+let seedOverride = null;
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
@@ -37,9 +38,15 @@ for (let i = 0; i < args.length; i++) {
     aiEngine = args[++i].toLowerCase();
   } else if ((a === "--depth" || a === "--param") && i + 1 < args.length) {
     aiParam = Math.max(1, Number.parseInt(args[++i], 10) || 3);
+  } else if (a === "--seed" && i + 1 < args.length) {
+    seedOverride = Number.parseInt(args[++i], 10) || 0;
   } else if (a === "--second") {
     humanFirst = false;
   }
+}
+if (typeof mod.set_variety_seed === "function") {
+  const s = seedOverride !== null ? seedOverride : (((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) & 0x7fffffff) || 1);
+  mod.set_variety_seed(s);
 }
 
 function printBoard(state) {

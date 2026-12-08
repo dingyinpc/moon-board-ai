@@ -24,7 +24,7 @@ keywords = [
 
 preferred_target = "wasm-gc"
 
-description = "Game-agnostic board game AI engine and SDK in MoonBit: Alpha-Beta with quiescence & transposition tables, UCT MCTS, Arena benchmarks, UCI/UCCI, and Gomoku/Chess/Xiangqi support."
+description = "Game-agnostic board game AI engine and SDK in MoonBit: PVS+LMR+History Alpha-Beta with quiescence & transposition tables, UCT MCTS, Arena Elo benchmarks, full UCI 2006 / UCCI 3.0 protocols, and Chess/Xiangqi/Gomoku support."
 
 import {
   "L76148/moonchess@0.1.1",

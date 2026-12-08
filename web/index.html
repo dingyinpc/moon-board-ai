@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>moon-board-ai · MoonBit 原生多棋类人机对弈平台</title>
-    <link rel="stylesheet" href="./style.css?v=20261208a" />
+    <link rel="stylesheet" href="./style.css?v=20261208d" />
   </head>
   <body>
     <div id="svg-defs-host"></div>
@@ -13,8 +13,8 @@
     <div id="global-drop-overlay" class="global-drop-overlay" hidden>
       <div class="global-drop-card">
         <div class="drop-icon">🐍</div>
-        <h2>松开即可导入 Python AI 脚本</h2>
-        <p>支持 <code>def choose_move(state)</code> 函数式脚本或标准 UCI / UCCI 协议脚本</p>
+        <h2>松开即可导入 Python AI 脚本并零接触自动开打</h2>
+        <p>支持 <code>def choose_move(state)</code> 函数式脚本或标准 UCI / UCCI 协议，自动对战 Gemini 4 Neon</p>
       </div>
     </div>
 
@@ -23,7 +23,7 @@
         <span class="badge">MoonBit · Wasm / JS</span>
         <div class="brand-text">
           <h1>moon-board-ai</h1>
-          <span class="subtitle">纯 MoonBit 零 Python 驱动 · 三棋人机对弈与双 AI 步进观战</span>
+          <span class="subtitle">纯 MoonBit 原生驱动 · 零 Python 人机对弈 · 拖入 .py 零接触自动对战</span>
         </div>
       </div>
 
@@ -41,6 +41,7 @@
         </select>
         <button id="btn-sfx-toggle" class="util-btn active" title="开关落子与吃子音效">🔊 音效开</button>
         <button id="btn-bgm-toggle" class="util-btn" title="开关对弈背景音乐">🎵 BGM 关</button>
+        <button id="btn-shutdown-server" class="util-btn" hidden title="立即关闭本地服务并回收全部后台进程">⏻ 退出服务</button>
       </div>
     </header>
 
@@ -125,9 +126,9 @@
             <span class="studio-status" id="studio-status">纯 MoonBit 零 Python 驱动</span>
           </div>
           <div class="quick-match-bar">
-            <button type="button" class="quick-chip" id="qm-human-moon">👤 人机 vs MoonBit Neon</button>
+            <button type="button" class="quick-chip" id="qm-human-moon">👤 人机 vs Gemini 4 Neon</button>
             <button type="button" class="quick-chip" id="qm-human-mcts">👤 人机 vs MoonBit MCTS</button>
-            <button type="button" class="quick-chip" id="qm-neon-hydro">🌙 Neon vs Hydrogen</button>
+            <button type="button" class="quick-chip" id="qm-neon-hydro">🌙 Gemini 4 Neon vs Hydrogen</button>
             <button type="button" class="quick-chip" id="qm-free">♟ 自由摆棋</button>
           </div>
           <div class="form-grid">
@@ -191,19 +192,24 @@
           <div id="history-list" class="history-list"></div>
         </div>
 
-        <!-- 4. Optional External Python Script Interop (Collapsed by Default) -->
-        <details class="card python-workshop-card">
+        <!-- 4. External Python Script Zero-Touch Interop (Unified Server, Works Out of the Box) -->
+        <details class="card python-workshop-card" open>
           <summary class="card-head" style="cursor:pointer;list-style:none;">
-            <h2>🐍 可选：外部 Python 脚本对接评测</h2>
-            <span class="mini-label">展开导入</span>
+            <h2>🐍 兼容外部 Python 脚本 · 拖入零接触对弈</h2>
+            <span class="mini-label">折叠/展开</span>
           </summary>
+
+          <label class="mini-label" style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;">
+            <input type="checkbox" id="chk-zero-touch" checked />
+            <span>拖入/导入后自动配对 🌙 Gemini 4 Neon 并立即开始零接触对弈</span>
+          </label>
 
           <div class="dropzone" id="py-dropzone" tabindex="0" role="button" aria-label="拖入或点击导入 Python 脚本" style="margin-top:10px;">
             <input id="py-file-input" type="file" accept=".py" hidden />
             <div class="dropzone-icon">📂</div>
             <div class="dropzone-text">
-              <strong>拖入任意 <code>.py</code> 脚本与 MoonBit 对战对比</strong>
-              <span>支持 <code>def choose_move(state)</code> 与标准 UCI / UCCI 协议（需用 <code>python tools/web_studio.py</code> 启动）</span>
+              <strong>拖入任意 <code>.py</code> 脚本直接零接触开打</strong>
+              <span>支持 <code>def choose_move(state)</code> 与标准 UCI / UCCI 协议（统一入口 <code>node bin/moon-studio.mjs</code> 直接托管）</span>
             </div>
           </div>
 
@@ -266,6 +272,6 @@
     </div>
 
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="./app.js?v=20261208a"></script>
+    <script type="module" src="./app.js?v=20261208f"></script>
   </body>
 </html>

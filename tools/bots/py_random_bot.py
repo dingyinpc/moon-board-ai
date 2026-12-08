@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Minimal zero-dependency Python random bot for moon-board-ai's `tools/ai_duel.py`.
+Minimal zero-dependency Python random bot for moon-board-ai's `bin/moon-duel.mjs` & `bin/moon-studio.mjs`.
 Works on International Chess, Chinese Chess (Xiangqi), and Gomoku!
 """
 

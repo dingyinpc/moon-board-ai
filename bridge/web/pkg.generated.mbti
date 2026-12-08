@@ -6,6 +6,8 @@ pub fn compute_ai(String, Int32, Int32, Bool) -> String
 
 pub fn create_game(String, String) -> String
 
+pub fn get_presets(String) -> String
+
 pub fn get_state() -> String
 
 pub fn play_move(String) -> String
@@ -14,7 +16,21 @@ pub fn redo_move() -> String
 
 pub fn render_ascii() -> String
 
+pub fn render_chess_svg(String) -> String
+
+pub fn render_gomoku_board_svg(Int32) -> String
+
+pub fn render_gomoku_svg(String, Bool) -> String
+
+pub fn render_xiangqi_board_svg() -> String
+
+pub fn render_xiangqi_svg(String) -> String
+
 pub fn run_arena_quick(String, Int32) -> String
+
+pub fn set_variety_seed(Int32) -> Unit
+
+pub fn svg_defs() -> String
 
 pub fn undo_move(Int32) -> String
 

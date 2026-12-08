@@ -1,19 +1,16 @@
-// Interactive Visual Salon & Python Bot Studio for dingyinpc/moon-board-ai
-// Supports step-by-step Human-vs-MoonBit, Human-vs-Python, MoonBit-vs-Python, and Python-vs-Python live play!
+// Interactive Visual Salon & Unified MoonBit + Zero-Touch Python Arena for dingyinpc/moon-board-ai
+// SVG pieces, boards, presets, rules & 8 native engines are all compiled directly from MoonBit (`web/engine.js`).
 
-import {
-  createSharedSvgDefs,
-  renderChessPieceSvg,
-  renderXiangqiPieceSvg,
-  renderGomokuStoneSvg,
-} from "./pieces.js?v=20261204b";
 import { soundEngine } from "./audio.js";
 
 let engineMod = null;
+const renderChessPieceSvg = (code) => engineMod.render_chess_svg(code);
+const renderXiangqiPieceSvg = (code) => engineMod.render_xiangqi_svg(code);
+const renderGomokuStoneSvg = (code, isLast = false) => engineMod.render_gomoku_svg(code, Boolean(isLast));
 
 async function loadEngine() {
   const candidates = [
-    "./engine.js",
+    "./engine.js?v=20261208e",
     "../_build/js/release/build/bridge/web/web.js",
   ];
   for (const path of candidates) {
@@ -29,8 +26,8 @@ async function loadEngine() {
 }
 
 const MOONBIT_ENGINES = [
-  { id: "moon:neon", label: "🌙 MoonBit Neon（旗舰 PVS+LMR+开局库+VCF）", short: "🌙 MoonBit Neon", engine: "neon" },
-  { id: "moon:hydrogen", label: "🌙 MoonBit Hydrogen（动态攻杀 PVS+LMR+VCF）", short: "🌙 MoonBit Hydrogen", engine: "hydrogen" },
+  { id: "moon:neon", label: "🌙 Gemini 4 Neon", short: "🌙 Gemini 4 Neon", engine: "neon" },
+  { id: "moon:hydrogen", label: "🌙 Gemini 4 Hydrogen", short: "🌙 Gemini 4 Hydrogen", engine: "hydrogen" },
   { id: "moon:alphabeta", label: "🌙 MoonBit · Alpha-Beta（PVS+静态+TT）", short: "🌙 MoonBit Alpha-Beta", engine: "alphabeta" },
   { id: "moon:mcts", label: "🌙 MoonBit · UCT MCTS（蒙特卡洛树搜索）", short: "🌙 MoonBit MCTS", engine: "mcts" },
   { id: "moon:beginner", label: "🌙 SDK 预设 · Beginner（新手）", short: "🌙 SDK Beginner", engine: "beginner" },
@@ -39,27 +36,9 @@ const MOONBIT_ENGINES = [
   { id: "moon:master", label: "🌙 SDK 预设 · Master（大师）", short: "🌙 SDK Master", engine: "master" },
 ];
 
-const PRESETS = {
-  chess: [
-    { label: "标准开局", fen: "" },
-    { label: "强制两步杀 (M2)", fen: "3r2k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1" },
-    { label: "底线一步杀 (M1)", fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1" },
-    { label: "静态搜索防送后陷阱", fen: "4k3/8/2p5/3p4/3Q4/8/8/4K3 w - - 0 1" },
-    { label: "易位+吃过路兵测试", fen: "r3k2r/8/8/3pP3/8/8/8/R3K2R w Kq d6 0 12" },
-  ],
-  xiangqi: [
-    { label: "标准开局", fen: "" },
-    { label: "双车错一步杀 (M1)", fen: "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" },
-    { label: "静态搜索防送车陷阱", fen: "4k4/3r5/9/3p5/9/3R5/9/9/9/5K3 w - - 0 1" },
-  ],
-  gomoku: [
-    { label: "15×15 标准空盘", fen: "" },
-  ],
-};
-
-// Embedded fallback template in case user downloads template in static-only mode
+// Embedded fallback template in case user downloads template
 const FALLBACK_TEMPLATE_PY = `#!/usr/bin/env python3
-"""moon-board-ai 极简 Python Bot 模板 — 拖入浏览器右侧「Python AI 脚本工坊」即可直接对弈"""
+"""moon-board-ai 极简 Python Bot 模板 — 直接拖入浏览器即可与 MoonBit Neon 零接触自动对弈"""
 import random
 
 def choose_move(state: dict) -> dict:
@@ -490,18 +469,88 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
+const STUDIO_CLIENT_ID = `tab_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
+let studioEventSource = null;
+let heartbeatTimer = null;
+let leaveSent = false;
+
+function startStudioLifecycle() {
+  // Primary: persistent SSE TCP stream — OS kernel notifies server immediately (<50ms) when browser/tab closes,
+  // even if the tab is in the background or the browser is closed abruptly without firing beforeunload!
+  if (typeof EventSource !== "undefined" && !studioEventSource) {
+    try {
+      studioEventSource = new EventSource(`/api/events?client_id=${encodeURIComponent(STUDIO_CLIENT_ID)}`);
+    } catch (_) {}
+  }
+
+  // Secondary fallback heartbeat
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(() => {
+    fetch("/api/heartbeat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: STUDIO_CLIENT_ID }),
+      keepalive: true,
+    }).catch(() => {});
+  }, 5000);
+
+  const sendLeave = () => {
+    if (leaveSent) return;
+    leaveSent = true;
+    if (studioEventSource) {
+      try { studioEventSource.close(); } catch (_) {}
+      studioEventSource = null;
+    }
+    const payload = JSON.stringify({ client_id: STUDIO_CLIENT_ID });
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon("/api/client-leave", new Blob([payload], { type: "application/json" }));
+    } else {
+      fetch("/api/client-leave", { method: "POST", body: payload, keepalive: true }).catch(() => {});
+    }
+  };
+  window.addEventListener("pagehide", sendLeave);
+  window.addEventListener("beforeunload", sendLeave);
+
+  const exitBtn = $("btn-shutdown-server");
+  if (exitBtn) {
+    exitBtn.hidden = false;
+    exitBtn.onclick = async () => {
+      stopAutoPlay();
+      leaveSent = true;
+      if (studioEventSource) {
+        try { studioEventSource.close(); } catch (_) {}
+        studioEventSource = null;
+      }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      try {
+        await fetch("/api/shutdown", { method: "POST" });
+      } catch (_) {}
+      const statusEl = $("studio-status");
+      if (statusEl) {
+        statusEl.textContent = "○ 本地服务与全部进程已安全关闭";
+        statusEl.className = "studio-status offline";
+      }
+      showToast("已安全关闭本地服务与全部后台进程，你可以直接关闭此页面。");
+      setTimeout(() => { try { window.close(); } catch (_) {} }, 350);
+    };
+  }
+}
+
 async function probeStudioBackend() {
   const statusEl = $("studio-status");
   try {
-    const resp = await fetch("/api/health", { cache: "no-store" });
+    const resp = await fetch(`/api/health?client_id=${encodeURIComponent(STUDIO_CLIENT_ID)}`, { cache: "no-store" });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     if (!data.ok) throw new Error("not ok");
-    studioOnline = true;
+    studioOnline = Boolean(data.python_available ?? true);
     builtinBots = data.builtin_bots || [];
     importedBots = data.imported_bots || [];
-    statusEl.textContent = `● 纯 MoonBit + Python ${data.python_version} 扩展`;
+    statusEl.textContent = studioOnline
+      ? `● MoonBit 主驱 · Python ${data.python_version} 拖入就绪`
+      : "● 纯 MoonBit 零 Python 驱动";
     statusEl.className = "studio-status connected";
+    startStudioLifecycle();
   } catch (_) {
     studioOnline = false;
     builtinBots = [];
@@ -516,7 +565,7 @@ async function probeStudioBackend() {
 
 async function importBuiltinBot(builtinId) {
   if (!studioOnline) {
-    showToast("请先通过 python tools/web_studio.py 启动本地服务");
+    showToast("请先通过 node bin/moon-studio.mjs 启动本地服务（并确保本机已安装 Python 3）");
     return;
   }
   try {
@@ -541,7 +590,7 @@ async function importPythonFile(file) {
     return;
   }
   if (!studioOnline) {
-    showToast("当前为纯静态模式，请运行 python tools/web_studio.py 以实时执行 Python 脚本");
+    showToast("请运行 node bin/moon-studio.mjs 启动统一服务（且本机已安装 Python 3）以执行 .py 脚本");
     return;
   }
   try {
@@ -564,14 +613,41 @@ function onBotImportedSuccess(bot) {
   renderBuiltinButtons();
   renderImportedBots();
   rebuildPlayerSelects(true);
-  // Auto-equip newly imported Python script as Opponent (Second side) so user can play immediately!
+  soundEngine.playSelect();
+  const zeroTouch = Boolean($("chk-zero-touch")?.checked);
+  if (zeroTouch) {
+    stopAutoPlay();
+    if (!currentState || currentState.outcome !== "Ongoing") {
+      startGame(currentGameKind, currentStartFen);
+    }
+    $("first-player").value = "moon:neon";
+    $("second-player").value = bot.id;
+    renderStatus();
+    appendBotLog(
+      [
+        `[零接触导入成功] ${bot.label || bot.filename} (${bot.lines} 行 · 协议: ${bot.protocol === "function" ? "def choose_move(state)" : "UCI/UCCI"})`,
+        `已自动配对 🌙 Gemini 4 Neon (先手) vs 🐍 ${bot.label || bot.filename} (后手) 并立即开始自动对弈！`,
+      ],
+      `--- 🚀 零接触自动对弈启动 ---`
+    );
+    showToast(`已导入 🐍 ${bot.label || bot.filename}，零接触自动开打！`);
+    isAutoPlaying = true;
+    updateAutoPlayButton();
+    stepCurrentPlayer().then((ok) => {
+      if (ok && isAutoPlaying && currentState?.outcome === "Ongoing") {
+        scheduleNextAutoStep();
+      } else if (!ok) {
+        stopAutoPlay();
+      }
+    });
+    return;
+  }
   $("second-player").value = bot.id;
   renderMatchupBanner();
-  soundEngine.playSelect();
   appendBotLog(
     [
       `[导入成功] ${bot.label || bot.filename} [${bot.filename}] (${bot.lines} 行 · 协议: ${bot.protocol === "function" ? "def choose_move(state)" : "UCI/UCCI"})`,
-      `已自动设为后手对手：现在你可以直接在棋盘落子进行人机对弈，或把先手设为 MoonBit / 另一份模型脚本点击「开始自动对弈」！`,
+      `已自动设为后手对手：现在你可以直接在棋盘落子进行人机对弈，或点击「开始自动对弈」！`,
     ],
     `--- 🐍 Python 脚本就绪 ---`
   );
@@ -871,7 +947,7 @@ async function transitionWithAnimation(prevState, nextState, notation) {
 function renderPresets() {
   const bar = $("preset-bar");
   bar.innerHTML = "";
-  const list = PRESETS[currentGameKind] || [];
+  const list = engineMod ? JSON.parse(engineMod.get_presets(currentGameKind)) : [];
   for (const item of list) {
     const btn = document.createElement("button");
     btn.className = "preset-chip";
@@ -998,90 +1074,10 @@ function renderChessBoard(container, justLandedSq, hiddenSquares) {
   container.appendChild(grid);
 }
 
-function addXiangqiStarMark(svg, svgNS, col, row) {
-  const x = 50 + col * 100;
-  const y = 50 + row * 100;
-  const g = 10;
-  const len = 18;
-  const drawCorner = (sx, sy) => {
-    const p = document.createElementNS(svgNS, "path");
-    p.setAttribute(
-      "d",
-      `M ${x + sx * (g + len)} ${y + sy * g} L ${x + sx * g} ${y + sy * g} L ${x + sx * g} ${y + sy * (g + len)}`
-    );
-    p.setAttribute("fill", "none");
-    p.setAttribute("stroke", "#4a2a10");
-    p.setAttribute("stroke-width", "2.4");
-    svg.appendChild(p);
-  };
-  if (col > 0) {
-    drawCorner(-1, -1);
-    drawCorner(-1, 1);
-  }
-  if (col < 8) {
-    drawCorner(1, -1);
-    drawCorner(1, 1);
-  }
-}
-
 function renderXiangqiBoard(container, justLandedSq, hiddenSquares) {
   const wrap = document.createElement("div");
   wrap.className = "xiangqi-wrap";
-
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("class", "xiangqi-svg");
-  svg.setAttribute("viewBox", "0 0 900 1000");
-
-  const frame = document.createElementNS(svgNS, "rect");
-  frame.setAttribute("x", "38"); frame.setAttribute("y", "38");
-  frame.setAttribute("width", "824"); frame.setAttribute("height", "924");
-  frame.setAttribute("fill", "none");
-  frame.setAttribute("stroke", "#4a2a10");
-  frame.setAttribute("stroke-width", "4");
-  svg.appendChild(frame);
-
-  const addLine = (x1, y1, x2, y2, w = 2.4) => {
-    const l = document.createElementNS(svgNS, "line");
-    l.setAttribute("x1", x1); l.setAttribute("y1", y1);
-    l.setAttribute("x2", x2); l.setAttribute("y2", y2);
-    l.setAttribute("stroke", "#4a2a10");
-    l.setAttribute("stroke-width", String(w));
-    svg.appendChild(l);
-  };
-  for (let r = 0; r < 10; r++) addLine(50, 50 + r * 100, 850, 50 + r * 100);
-  for (let c = 0; c < 9; c++) {
-    const x = 50 + c * 100;
-    if (c === 0 || c === 8) {
-      addLine(x, 50, x, 950);
-    } else {
-      addLine(x, 50, x, 450);
-      addLine(x, 550, x, 950);
-    }
-  }
-  addLine(350, 50, 550, 250, 2.2);
-  addLine(550, 50, 350, 250, 2.2);
-  addLine(350, 750, 550, 950, 2.2);
-  addLine(550, 750, 350, 950, 2.2);
-
-  const starPoints = [
-    [1, 2], [7, 2], [1, 7], [7, 7],
-    [0, 3], [2, 3], [4, 3], [6, 3], [8, 3],
-    [0, 6], [2, 6], [4, 6], [6, 6], [8, 6],
-  ];
-  for (const [sc, sr] of starPoints) addXiangqiStarMark(svg, svgNS, sc, sr);
-
-  const river = document.createElementNS(svgNS, "text");
-  river.setAttribute("x", "450");
-  river.setAttribute("y", "516");
-  river.setAttribute("text-anchor", "middle");
-  river.setAttribute("fill", "#522f10");
-  river.setAttribute("font-size", "46");
-  river.setAttribute("font-family", "'KaiTi','STKaiti','Songti SC',serif");
-  river.setAttribute("letter-spacing", "14");
-  river.textContent = "楚河    漢界";
-  svg.appendChild(river);
-  wrap.appendChild(svg);
+  wrap.innerHTML = engineMod.render_xiangqi_board_svg();
 
   const grid = document.createElement("div");
   grid.className = "xiangqi-grid";
@@ -1134,37 +1130,7 @@ function renderGomokuBoard(container, justLandedSq) {
   const size = currentState.rows;
   const wrap = document.createElement("div");
   wrap.className = "gomoku-wrap";
-
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("class", "gomoku-svg");
-  const total = size * 100;
-  svg.setAttribute("viewBox", `0 0 ${total} ${total}`);
-
-  for (let i = 0; i < size; i++) {
-    const pos = 50 + i * 100;
-    const h = document.createElementNS(svgNS, "line");
-    h.setAttribute("x1", "50"); h.setAttribute("y1", String(pos));
-    h.setAttribute("x2", String(total - 50)); h.setAttribute("y2", String(pos));
-    h.setAttribute("stroke", "#4f3212"); h.setAttribute("stroke-width", i === 0 || i === size - 1 ? "4.5" : "2.8");
-    svg.appendChild(h);
-    const v = document.createElementNS(svgNS, "line");
-    v.setAttribute("x1", String(pos)); v.setAttribute("y1", "50");
-    v.setAttribute("x2", String(pos)); v.setAttribute("y2", String(total - 50));
-    v.setAttribute("stroke", "#4f3212"); v.setAttribute("stroke-width", i === 0 || i === size - 1 ? "4.5" : "2.8");
-    svg.appendChild(v);
-  }
-  if (size === 15) {
-    for (const [r, c] of [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]]) {
-      const dot = document.createElementNS(svgNS, "circle");
-      dot.setAttribute("cx", String(50 + c * 100));
-      dot.setAttribute("cy", String(50 + r * 100));
-      dot.setAttribute("r", "12");
-      dot.setAttribute("fill", "#3c240c");
-      svg.appendChild(dot);
-    }
-  }
-  wrap.appendChild(svg);
+  wrap.innerHTML = engineMod.render_gomoku_board_svg(size);
 
   const hintRankMap = new Map();
   hintMoves.forEach((h, idx) => hintRankMap.set(h.notation, idx + 1));
@@ -1409,7 +1375,7 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
 
 async function runPythonMove(bot) {
   if (!studioOnline) {
-    showToast("本地 Python 沙盒未连接，请使用 python tools/web_studio.py 启动");
+    showToast("请使用 node bin/moon-studio.mjs 启动统一服务（且本机已安装 Python 3）");
     return false;
   }
   const prevState = currentState;
@@ -1549,6 +1515,10 @@ function startGame(kind, fen = "") {
   });
   renderPresets();
 
+  if (typeof engineMod.set_variety_seed === "function") {
+    const freshSeed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) & 0x7fffffff) || 1;
+    engineMod.set_variety_seed(freshSeed);
+  }
   const res = JSON.parse(engineMod.create_game(kind, fen));
   if (res.error) {
     showToast(res.error);
@@ -1632,8 +1602,6 @@ function setupDragAndDrop() {
 // ==========================================
 
 async function init() {
-  $("svg-defs-host").innerHTML = createSharedSvgDefs();
-
   try {
     engineMod = await loadEngine();
   } catch (err) {
@@ -1641,6 +1609,7 @@ async function init() {
     showToast(err.message);
     return;
   }
+  $("svg-defs-host").innerHTML = engineMod.svg_defs();
 
   rebuildPlayerSelects(false);
   setupDragAndDrop();
@@ -1781,7 +1750,7 @@ async function init() {
       $("engine-param").value = "3";
     }
     renderStatus();
-    showToast("已切换：你（先手）vs 🌙 MoonBit Neon（纯 MoonBit 零 Python）");
+    showToast("已切换：你（先手）vs 🌙 Gemini 4 Neon");
   };
 
   $("qm-human-mcts").onclick = () => {
@@ -1803,7 +1772,7 @@ async function init() {
       $("engine-param").value = "3";
     }
     renderStatus();
-    showToast("已就绪：🌙 MoonBit Neon vs 🌙 MoonBit Hydrogen，点击「▶ 开始自动对弈」零 Python 步进观战！");
+    showToast("已就绪：🌙 Gemini 4 Neon vs 🌙 Gemini 4 Hydrogen，点击「▶ 开始自动对弈」步进观战！");
   };
 
   $("qm-free").onclick = () => {

@@ -3,7 +3,7 @@
 `moon-board-ai` is licensed under the [MIT License](LICENSE). All original source files, evaluation heuristics, scripts, and vector SVG graphics in this repository—including:
 
 - all parametric positional evaluation functions and heuristics across [`games/chess/`](games/chess/eval.mbt), [`games/xiangqi/`](games/xiangqi/eval.mbt), [`games/gomoku/`](games/gomoku/eval.mbt), and [`tools/bots/`](tools/bots/) (original algorithmic implementations authored for this project under MIT; no third-party CC BY-SA piece-square tables such as Chess Programming Wiki tables are included or distributed), and
-- all `64x64` Staunton chess piece SVGs, Xiangqi medallions, and Gomoku stones in [`web/pieces.js`](web/pieces.js) (no third-party chess SVG assets such as Wikimedia `Cburnett` graphics are included or distributed)—
+- all `64x64` Staunton chess piece SVGs, Xiangqi medallions, Gomoku stones, and board grids natively generated in MoonBit in [`bridge/web/assets.mbt`](bridge/web/assets.mbt) (no third-party chess SVG assets such as Wikimedia `Cburnett` graphics are included or distributed)—
 
 are original works authored for `moon-board-ai` under the MIT License.
 

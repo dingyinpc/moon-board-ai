@@ -14,6 +14,142 @@ let active : Ref[ActiveSession] = Ref(
 let active_from_custom_fen : Ref[Bool] = Ref(false)
 
 ///|
+/// Variety seed (`0` = deterministic for tests; non-zero = fresh per-game variation
+/// across opening book lines & zero-blunder near-equal Top-K moves).
+let variety_seed : Ref[UInt64] = Ref(0UL)
+
+///|
+let variety_rng : Ref[@core.Rng] = Ref(@core.Rng::new(0x9E3779B97F4A7C15UL))
+
+///|
+/// Configures opening & near-equal move variety (`seed == 0` forces deterministic mode).
+#export_name("set_variety_seed")
+pub fn set_variety_seed(seed : Int32) -> Unit {
+  if seed == 0 {
+    variety_seed.val = 0UL
+  } else {
+    let s = seed.to_uint64() ^ 0xA5A55A5A13579BDFUL
+    variety_seed.val = if s == 0UL { 1UL } else { s }
+    variety_rng.val = @core.Rng::new(variety_seed.val)
+  }
+}
+
+///|
+fn next_book_seed(ply : Int32) -> UInt64 {
+  if variety_seed.val == 0UL {
+    ply.to_uint64()
+  } else {
+    variety_rng.val.next_u64()
+  }
+}
+
+///|
+/// Zero-blunder variety selection: when `variety_seed != 0` and multiple Top-K moves
+/// evaluate within `margin_cp` of the #1 best move (and no forced mate/blunder),
+/// picks freshly among those near-equal candidates so games never feel robotic.
+fn[G : @core.BoardGame] apply_near_equal_variety(
+  game : G,
+  res : @core.SearchResult,
+  margin_cp : Int32,
+  allow_variety : Bool,
+) -> @core.SearchResult {
+  if !allow_variety || variety_seed.val == 0UL || res.top_moves.length() <= 1 {
+    return res
+  }
+  let best_sc = res.top_moves[0].score
+  if best_sc >= 8000 || best_sc <= -8000 {
+    return res
+  }
+  let near : Array[@core.ScoredMove] = []
+  for m in res.top_moves {
+    if best_sc - m.score <= margin_cp {
+      near.push(m)
+    }
+  }
+  if near.length() <= 1 {
+    return res
+  }
+  let pick_idx = (variety_rng.val.next_u64() % near.length().to_uint64()).to_int()
+  if pick_idx == 0 {
+    return res
+  }
+  let chosen = near[pick_idx]
+  let pv_actions = if chosen.pv.length() > 0 {
+    chosen.pv
+  } else {
+    [chosen.action]
+  }
+  let pv_notations : Array[String] = []
+  let mut cur = game
+  for act in pv_actions {
+    pv_notations.push(@core.BoardGame::format_move(cur, act))
+    cur = @core.BoardGame::apply_move(cur, act)
+  }
+  {
+    best_action: Some(chosen.action),
+    best_notation: chosen.notation,
+    score: chosen.score,
+    pv: pv_actions,
+    pv_notations,
+    top_moves: res.top_moves,
+    stats: res.stats,
+  }
+}
+
+///|
+/// Classic Gomoku early opening replies (diagonal & direct adjacent around occupied stones)
+/// so early play varies naturally like authentic Gomoku openings instead of repeating one move.
+fn gomoku_opening_variety(
+  g : @gomoku.GomokuGame,
+  ply : Int32,
+) -> (@core.Action, String, String)? {
+  if variety_seed.val == 0UL || ply > 2 {
+    return None
+  }
+  let s = g.board_size()
+  let c = s / 2
+  if ply == 0 {
+    let act = @core.Action::new(c * s + c)
+    return Some((act, g.format_move(act), "天元开局"))
+  }
+  let candidates : Array[(Int32, Int32, String)] = []
+  for r in 0..<s {
+    for col in 0..<s {
+      if g.cell_at(r, col) != 0 {
+        let offsets : Array[(Int32, Int32, String)] = [
+          (-1, -1, "斜指开局（花月/浦月型）"),
+          (-1, 1, "斜指开局（斜月/峡月型）"),
+          (1, -1, "斜指开局（恒星/水月型）"),
+          (1, 1, "斜指开局（明星/岚月型）"),
+          (-1, 0, "直指开局（寒星/溪月型）"),
+          (0, 1, "直指开局（疏星/残月型）"),
+          (1, 0, "直指开局（长星/瑞星型）"),
+          (0, -1, "直指开局（银月/游星型）"),
+        ]
+        for off in offsets {
+          let nr = r + off.0
+          let nc = col + off.1
+          if nr >= 1 &&
+            nr < s - 1 &&
+            nc >= 1 &&
+            nc < s - 1 &&
+            g.cell_at(nr, nc) == 0 {
+            candidates.push((nr, nc, off.2))
+          }
+        }
+      }
+    }
+  }
+  if candidates.length() == 0 {
+    return None
+  }
+  let pick = (variety_rng.val.next_u64() % candidates.length().to_uint64()).to_int()
+  let chosen = candidates[pick]
+  let act = @core.Action::new(chosen.0 * s + chosen.1)
+  Some((act, g.format_move(act), chosen.2))
+}
+
+///|
 let web_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
   @alphabeta.AlphaBetaEngine::new(
     config=@alphabeta.AlphaBetaConfig::new(
@@ -434,7 +570,11 @@ pub fn compute_ai(
         match
           sess
           .current()
-          .opening_book_move(hist, style=name, seed=hist.length().to_uint64()) {
+          .opening_book_move(
+            hist,
+            style=name,
+            seed=next_book_seed(hist.length()),
+          ) {
           Some((act, uci, book_note)) => {
             let book_res = make_instant_result(act, uci, 15)
             if apply_move {
@@ -449,6 +589,11 @@ pub fn compute_ai(
         }
       }
       if is_flagship || name == "alphabeta" {
+        let search_k = if apply_move && variety_seed.val != 0UL && k < 3 {
+          3
+        } else {
+          k
+        }
         let eng = web_ab.val.with_config(
           @alphabeta.AlphaBetaConfig::new(
             max_depth=flagship_depth,
@@ -456,10 +601,22 @@ pub fn compute_ai(
             use_quiescence=true,
             max_qdepth=6,
             tt_size_pow2=16,
-            top_k=k,
+            top_k=search_k,
           ),
         )
-        let r = eng.search(sess.current())
+        let margin = if name == "hydrogen" {
+          22
+        } else if name == "neon" {
+          15
+        } else {
+          10
+        }
+        let r = apply_near_equal_variety(
+          sess.current(),
+          eng.search(sess.current()),
+          margin,
+          apply_move,
+        )
         if apply_move {
           match r.best_action {
             Some(act) => ignore(sess.play_action(act))
@@ -492,7 +649,11 @@ pub fn compute_ai(
         match
           sess
           .current()
-          .opening_book_move(hist, style=name, seed=hist.length().to_uint64()) {
+          .opening_book_move(
+            hist,
+            style=name,
+            seed=next_book_seed(hist.length()),
+          ) {
           Some((act, iccs, book_note)) => {
             let book_res = make_instant_result(act, iccs, 15)
             if apply_move {
@@ -508,6 +669,11 @@ pub fn compute_ai(
       }
       if is_flagship || name == "alphabeta" {
         let xq_d = if flagship_depth > 4 { 4 } else { flagship_depth }
+        let search_k = if apply_move && variety_seed.val != 0UL && k < 3 {
+          3
+        } else {
+          k
+        }
         let eng = web_ab.val.with_config(
           @alphabeta.AlphaBetaConfig::new(
             max_depth=xq_d,
@@ -515,10 +681,22 @@ pub fn compute_ai(
             use_quiescence=true,
             max_qdepth=6,
             tt_size_pow2=16,
-            top_k=k,
+            top_k=search_k,
           ),
         )
-        let r = eng.search(sess.current())
+        let margin = if name == "hydrogen" {
+          20
+        } else if name == "neon" {
+          14
+        } else {
+          10
+        }
+        let r = apply_near_equal_variety(
+          sess.current(),
+          eng.search(sess.current()),
+          margin,
+          apply_move,
+        )
         if apply_move {
           match r.best_action {
             Some(act) => ignore(sess.play_action(act))
@@ -566,8 +744,26 @@ pub fn compute_ai(
           None => ()
         }
       }
+      if is_flagship && apply_move && sess.ply_count() <= 2 {
+        match gomoku_opening_variety(cur, sess.ply_count()) {
+          Some((act, notation, open_note)) => {
+            let open_res = make_instant_result(act, notation, 10)
+            ignore(sess.play_action(act))
+            return serialize_search_response(
+              open_res,
+              note="五子棋开局：\{open_note}",
+            )
+          }
+          None => ()
+        }
+      }
       if is_flagship || name == "alphabeta" {
         let gm_d = if flagship_depth > 3 { 3 } else { flagship_depth }
+        let search_k = if apply_move && variety_seed.val != 0UL && k < 3 {
+          3
+        } else {
+          k
+        }
         let eng = web_ab.val.with_config(
           @alphabeta.AlphaBetaConfig::new(
             max_depth=gm_d,
@@ -575,10 +771,10 @@ pub fn compute_ai(
             use_quiescence=true,
             max_qdepth=4,
             tt_size_pow2=16,
-            top_k=k,
+            top_k=search_k,
           ),
         )
-        let r = eng.search(cur)
+        let r = apply_near_equal_variety(cur, eng.search(cur), 15, apply_move)
         if apply_move {
           match r.best_action {
             Some(act) => ignore(sess.play_action(act))

@@ -45,7 +45,7 @@ jobs:
 
       - name: Smoke-test zero-Python MoonBit Human-vs-AI CLI, UCI/UCCI protocols, and benchmark
         run: |
-          printf "e2e4\nhint\nundo\ngame xiangqi\n炮二平五\ngame gomoku\nh8\nquit\n" | node bin/moon-play.mjs --game chess --engine neon --depth 3 | awk '/MoonBit \(neon\).*e7e5/{c=1} /MoonBit \(neon\).*b9c7/{x=1} /\[gomoku\].*2/{g=1} END{exit !(c && x && g)}'
+          printf "e2e4\nhint\nundo\ngame xiangqi\n炮二平五\ngame gomoku\nh8\nquit\n" | node bin/moon-play.mjs --game chess --engine neon --depth 3 --seed 0 | awk '/MoonBit \(neon\).*e7e5/{c=1} /MoonBit \(neon\).*b9c7/{x=1} /\[gomoku\].*2/{g=1} END{exit !(c && x && g)}'
           printf "uci\nregister later\nisready\nsetoption name MultiPV value 2\nposition fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1\ngo depth 3 searchmoves d1d7 g1f1\nsetoption name MultiPV value 1\ngo depth 2\ngo depth 2 searchmoves z9z9\nquit\n" | node bin/moon-uci.mjs | awk '/registration checking/{r1=1} /registration ok/{r2=1} /multipv 2/{m2=1} /bestmove d1d7/{a=1} /bestmove d1d8/{b=1} /bestmove 0000/{z=1} END{exit !(r1 && r2 && m2 && a && b && z)}'
           printf "ucci\nisready\nposition startpos\ngo depth 2 searchmoves b2e2 c3c4\ngo depth 2\nprobe startpos\nquit\n" | node bin/moon-ucci.mjs | awk '/id copyright /{ic=1} /bestmove b2e2/{a=1} /pophash bestmove /{b=1} /^bye$/{q=1} END{exit !(ic && a && b && q)}'
           python3 -c '
@@ -76,7 +76,7 @@ jobs:
               p.communicate(timeout=5)
               assert p.returncode == 0 and any(l.startswith("bestmove ") for l in lines), (finish_cmd, lines)
           '
-          python3 tools/ai_duel.py --game chess --bot-a "python3 tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python3 tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --max-plies 60
+          node bin/moon-duel.mjs --game chess --bot-a "python3 tools/bots/py_greedy_bot.py" --name-a PyGreedy --bot-b "python3 tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --max-plies 60
           python3 tools/bench_moonbit_vs_python.py
 
       - name: Verify generated .mbti interfaces are up to date

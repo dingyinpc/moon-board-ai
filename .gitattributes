@@ -1,3 +1,4 @@
 # Mark external benchmark/demo bot scripts & static media so MoonBit remains accurately reported as primary language
 tools/bots/*.py linguist-documentation
 web/assets/** binary
+*.cmd text eol=crlf

@@ -26,3 +26,48 @@ test "Web bridge creates Chess, Xiangqi, and Gomoku sessions and returns valid J
   assert_true(hydro_open.contains("\"best_notation\":\"d2d4\""))
   assert_true(@web.render_ascii().length() > 20)
 }
+
+///|
+test "Web bridge natively renders SVG pieces, boards, and presets in MoonBit" {
+  assert_true(@web.svg_defs().contains("chess-white-fill"))
+  assert_true(@web.render_chess_svg("K").contains("White King"))
+  assert_true(@web.render_chess_svg("n").contains("Black Knight"))
+  assert_true(@web.render_xiangqi_svg("K").contains("帥"))
+  assert_true(@web.render_xiangqi_svg("c").contains("砲"))
+  assert_true(@web.render_gomoku_svg("X", true).contains("#f59e0b"))
+  assert_true(@web.render_xiangqi_board_svg().contains("楚河"))
+  assert_true(
+    @web.render_gomoku_board_svg(15).contains("viewBox=\"0 0 1500 1500\""),
+  )
+  assert_true(@web.get_presets("chess").contains("强制两步杀"))
+  assert_true(@web.get_presets("xiangqi").contains("双车错"))
+}
+
+///|
+test "Variety seed diversifies openings across games without breaking forced mates" {
+  // Across 8 different seeds after 1. e2e4, Neon should produce at least 2 distinct responses
+  let seen : Array[String] = []
+  for s in 1..<=8 {
+    @web.set_variety_seed(s * 7919)
+    ignore(@web.create_game("chess", ""))
+    ignore(@web.play_move("e2e4"))
+    let resp = @web.compute_ai("neon", 3, 3, true)
+    let mut dup = false
+    for prev in seen {
+      if prev == resp {
+        dup = true
+      }
+    }
+    if !dup {
+      seen.push(resp)
+    }
+  }
+  assert_true(seen.length() >= 2)
+  // Forced mate-in-1 must NEVER be diversified away even with non-zero variety seed
+  @web.set_variety_seed(12345)
+  ignore(@web.create_game("chess", "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
+  let m1 = @web.compute_ai("neon", 2, 3, true)
+  assert_true(m1.contains("\"best_notation\":\"d1d8\""))
+  // Reset back to deterministic mode for any subsequent tests
+  @web.set_variety_seed(0)
+}

@@ -6,7 +6,7 @@ moon-board-ai | MoonBit Neon 旗舰三棋引擎适配器 (MIT License)
 已全部迁移至纯 MoonBit 原生实现（`search/alphabeta/`、`games/chess/`、`games/xiangqi/`、`games/gomoku/`）。
 本文件仅作为极薄的 Python 接入层（~105 行），同时兼容：
   - 浏览器工坊函数式接口：`choose_move(state: dict) -> dict`
-  - 标准 UCI / UCCI 命令行接口（供 `tools/ai_duel.py` 直接调用）
+  - 标准 UCI / UCCI 命令行接口（供 `bin/moon-duel.mjs` 直接调用）
 """
 
 from __future__ import annotations

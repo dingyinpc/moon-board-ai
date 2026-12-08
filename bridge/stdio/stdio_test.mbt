@@ -55,3 +55,16 @@ test "Native MoonBit flagship multi-game engine handles Chess, Xiangqi, and Gomo
   let gm_o = @stdio.engine_search_gomoku(9, empty81, true, "neon", 2, 50000)
   assert_true(gm_o.contains("\"move\":\"e5\""))
 }
+
+///|
+test "MoonBit duel tracker computes Elo, avg latency, and structured reports" {
+  @stdio.duel_start("chess", "MoonBit-Neon", "PyAlphaBeta")
+  @stdio.duel_record_game("A", true, 57, "checkmate", 29, 1950, 28, 4040, "")
+  @stdio.duel_record_game("A", false, 46, "checkmate", 23, 1550, 23, 3320, "")
+  let txt = @stdio.duel_summary_text()
+  assert_true(txt.contains("MoonBit-Neon 2 - 0 - 0 PyAlphaBeta"))
+  assert_true(txt.contains("+400 Elo"))
+  let js = @stdio.duel_summary_json()
+  assert_true(js.contains("\"elo_diff\":400"))
+  assert_true(js.contains("\"a_wins\":2"))
+}

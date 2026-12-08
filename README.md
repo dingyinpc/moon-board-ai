@@ -52,7 +52,7 @@ flowchart TB
 - **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、**零堆分配 `UInt64` 位棋盘结构评估**（中残局平滑插值、双象、叠兵/孤兵/通路兵、开放线车、王翼兵盾）、纯 MoonBit 经典开局库（`book.mbt`）、伪合法优先吃子静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
 - **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）、困毙判负与 FEN 60 回合自然限着**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何与战略评估（**士象全防线、双过河兵联动、中炮牵制、肋道车**）、纯 MoonBit 象棋开局库（`book.mbt`）与 **完整 UCCI（v3.0）必需交互协议**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec`、`go depth infinite` 与异步 `stop`）。
 - **五子棋（`games/gomoku/`，纯自研）**：支持 `5×5 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估与 **纯 MoonBit 瞬时杀招及 VCF（连续冲四绝杀）求解器（`vcf.mbt`）**。
-- **零 Python 纯 MoonBit 浏览器与终端人机对弈（`bridge/web/` + `web/` + `bin/moon-studio.mjs` + `bin/moon-play.mjs`）**：利用 MoonBit `foreign_library` 编译为单文件 ES Module（`web/engine.js`），**无需安装 Python** 即可在浏览器或终端直接与 8 个纯 MoonBit 原生引擎（`Neon` / `Hydrogen` 旗舰 PVS+LMR+开局库+VCF、`Alpha-Beta`、`UCT MCTS` 及 SDK 4 档难度）进行三棋人机对弈与双 MoonBit 步进观战；同时在侧边栏底部保留可选的外部 `.py` 脚本拖入对接评测（`tools/web_studio.py`）。
+- **零 Python 纯 MoonBit 浏览器与终端人机对弈 + 拖入 `.py` 零接触兼容（`bridge/web/` + `web/` + `bin/moon-studio.mjs` + `bin/moon-play.mjs`）**：利用 MoonBit `foreign_library` 将 8 个原生引擎、棋盘/棋子 SVG 矢量渲染（`bridge/web/assets.mbt`）与残局库全部编译为单文件 `web/engine.js`。统一入口 `bin/moon-studio.mjs` 在**无 Python 环境**下直接畅玩全套纯 MoonBit 人机与双 AI 观战；当本机装有 Python 时，拖入任意 `.py` 脚本（自动识别 `def choose_move(state)` 与 UCI/UCCI）即可**零接触自动配对 MoonBit Neon 并立即开打**。
 
 ---
 
@@ -77,9 +77,9 @@ moon-board-ai/
 │   └── ucci/           # 中国象棋完整 UCCI (v3.0) 协议（含 banmoves/searchmoves/probe/draw/ponder/stop）
 ├── bridge/web/         # MoonBit foreign_library JS/ESM 桥接层
 ├── bridge/stdio/       # MoonBit stdin/stdout 协议与外部裁判桥接层
-├── bin/                # 零 Python 终端/浏览器启动器 (moon-play / moon-studio) 与 UCI/UCCI/多棋引擎桥接
-├── tools/              # 可选外部 Python 基准对比 (bench_moonbit_vs_python.py)、CLI 裁判与脚本工坊
-├── web/                # 零 Python 零前端构建浏览器三合一纯 MoonBit 人机与双 AI 对弈平台
+├── bin/                # 统一入口 (moon-studio 零 Python+拖入 .py 零接触 / moon-play / moon-duel / UCI / UCCI)
+├── tools/              # MoonBit vs 纯 Python 速度对比基准 (bench_moonbit_vs_python.py) 与对照示例脚本
+├── web/                # 零前端构建浏览器三合一纯 MoonBit 人机与双 AI 对弈平台（SVG 棋子/棋盘均由 MoonBit 导出）
 ├── cmd/cli/            # CLI 演示、FEN/XiangqiFEN 残局求解、UCI/UCCI 与 Arena 跑分
 ├── lib.mbt             # 顶层门面便捷 API
 ├── README.mbt.md       # 可执行文档测试 (moon test 自动验证)
@@ -111,7 +111,7 @@ moon-board-ai/
 | 战术两步杀（`d=4`） | **23.6 ms**（937 nodes） | 587.9 ms（4,053 nodes） | **24.9×** |
 | **总耗时对比** | **255.9 ms** | **1,108.8 ms** | **4.3× 更快** |
 
-**同深度实战对弈（`python tools/ai_duel.py --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --bot-b "python tools/bots/py_ab_baseline.py" --games 2 --depth 3`）：**
+**同深度实战对弈（`node bin/moon-duel.mjs --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --name-a MoonBit-Neon --bot-b "python tools/bots/py_ab_baseline.py" --name-b PyAlphaBeta --games 2 --depth 3`）：**
 - **比分**：`MoonBit-Neon` **2 - 0 - 0** 完胜 `PyAlphaBeta`（白方 57 步将杀、黑方 46 步将杀，预估 **Elo +400**，零弃权）。
 - **每步平均耗时**：`MoonBit-Neon` **67.3 ms/步** vs `PyAlphaBeta` **144.3 ms/步**（速度超 **2.1×** 且棋力大幅领先）。
 
@@ -294,10 +294,10 @@ bye
 .\web\build.ps1
 # (Linux/macOS: moon build bridge/web --target js --release && cp _build/js/release/build/bridge/web/web.js web/engine.js)
 
-# 2A. 浏览器可视化人机对弈 & 双 MoonBit 自动观战（纯 Node 零 Python！）
-.\web\start-studio.ps1
-# 或跨平台运行: node bin/moon-studio.mjs --port 8080
-# 浏览器打开 http://127.0.0.1:8080 即可直接执子对抗 MoonBit Neon / Hydrogen / MCTS！
+# 2A. 一键启动浏览器可视化人机对弈（自动开浏览器，关闭页面或窗口自动回收全部后台进程！）
+.\start.cmd
+# 或 PowerShell / 跨平台命令: .\web\start-studio.ps1  |  node bin/moon-studio.mjs --open --auto-exit
+# 打开浏览器即可直接执子对抗 MoonBit Neon / Hydrogen / MCTS，拖入 .py 还可零接触自动开打！
 
 # 2B. 终端交互式人机对弈（纯 Node 零 Python！支持国象 e2e4 / 象棋 炮二平五 / 五子棋 h8 / hint / undo）
 .\bin\moon-play.cmd                              # 默认国际象棋 vs MoonBit Neon
@@ -305,29 +305,29 @@ node bin/moon-play.mjs --game xiangqi --engine neon   # 中国象棋中文/ICCS 
 node bin/moon-play.mjs --game gomoku --engine hydrogen # 五子棋（含瞬时 VCF 求解器）人机对弈
 ```
 
-### 5. 可选：外部 Python 脚本对接评测与 Elo 裁判
+### 5. 兼容外部 Python 脚本：拖入零接触对弈与 MoonBit 裁判 Elo 评测
 
-若希望用外部 Python 脚本与 MoonBit 原生引擎对比棋力或测速（零第三方 Python 依赖）：
+无需另外切换服务！同一个 `bin/moon-studio.mjs` 会在检测到本机 Python 3 时自动激活 `.py` 拖入沙盒；命令行互打裁判也已升级为纯 MoonBit 裁决与 Elo 统计的 `bin/moon-duel.mjs`：
 
 ```powershell
-# 1) 启动支持拖入 .py 脚本的扩展工坊（默认仍优先使用纯 MoonBit 引擎）
-python tools/web_studio.py --port 8080
+# 1) 浏览器拖入任意 .py 脚本即可零接触自动开打（与纯 MoonBit 人机共用唯一入口！）
+node bin/moon-studio.mjs --port 8080
 
 # 2) 一键复现编译态 MoonBit vs 纯 Python Alpha-Beta 速度对比（4.3x 加速，两步杀 24.9x）
 python tools/bench_moonbit_vs_python.py
 
-# 3) 换先互打测 Elo（MoonBit 原生 Neon vs 纯 Python Alpha-Beta 基线）
-python tools/ai_duel.py --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --name-a MoonBit-Neon --bot-b "python tools/bots/py_ab_baseline.py" --name-b PyAlphaBeta --games 2 --depth 3
+# 3) MoonBit 裁判换先互打测 Elo（MoonBit 原生 Neon vs 纯 Python Alpha-Beta 基线）
+node bin/moon-duel.mjs --game chess --bot-a "python tools/bots/gemini_4_neon_bot.py" --name-a MoonBit-Neon --bot-b "python tools/bots/py_ab_baseline.py" --name-b PyAlphaBeta --games 2 --depth 3
 
-# 4) 中国象棋外部 AI 对战评测
-python tools/ai_duel.py --game xiangqi --bot-a "node bin/moon-ucci.mjs" --name-a MoonBit-UCCI --bot-b "python tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --depth 2
+# 4) 中国象棋外部 AI 对战评测（MoonBit UCCI vs Python 脚本）
+node bin/moon-duel.mjs --game xiangqi --bot-a "node bin/moon-ucci.mjs" --name-a MoonBit-UCCI --bot-b "python tools/bots/py_random_bot.py" --name-b PyRandom --games 2 --depth 2
 ```
 
 ---
 
 ## 开源致谢与许可证
 
-- 本项目全部自研源码与前端原创矢量图形（包括 [`web/pieces.js`](web/pieces.js) 中的 `64×64` 原创国际象棋/中国象棋/五子棋 SVG 棋子）均采用 **[MIT License](LICENSE)** 开源。
+- 本项目全部自研源码与原创矢量图形（包括 [`bridge/web/assets.mbt`](bridge/web/assets.mbt) 中由 MoonBit 原生生成的 `64×64` 国际象棋/中国象棋/五子棋 SVG 棋子与棋盘）均采用 **[MIT License](LICENSE)** 开源。
 - 国际象棋底层位棋盘与走法生成规则复用 MoonBit 社区包 [`L76148/moonchess`](https://github.com/L76148/moonchess)（`Apache-2.0` License）。
 - 中国象棋底层规则与中文记谱复用 MoonBit 社区包 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（`Apache-2.0` License）。
 - 完整第三方依赖与资源来源说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
