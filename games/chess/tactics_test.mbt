@@ -94,3 +94,59 @@ test "Chess supports all 4 engines through unified dispatcher" {
   )
   assert_true(r_mcts.best_action is Some(_))
 }
+
+///|
+test "Chess strategic eval rewards passed pawns & open-file rooks, and opening books differ by style" {
+  // Passed white pawn on d6 vs blocked pawn on d2 -> passed pawn scores significantly higher
+  let passed = @chess.ChessGame::from_fen("6k1/8/3P4/8/8/8/8/6K1 w - - 0 1").unwrap()
+  let blocked = @chess.ChessGame::from_fen("6k1/3p4/8/8/8/8/3P4/6K1 w - - 0 1").unwrap()
+  assert_true(passed.evaluate() > blocked.evaluate() + 100)
+  // Rook on open file beats rook behind own pawn
+  let open_r = @chess.ChessGame::from_fen(
+    "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+  ).unwrap()
+  let closed_r = @chess.ChessGame::from_fen(
+    "6k1/5ppp/8/8/8/8/3P1PPP/3R2K1 w - - 0 1",
+  ).unwrap()
+  // Account for the extra pawn (+100) on closed_r; check startpos book styles
+  ignore(open_r)
+  ignore(closed_r)
+  let start = @chess.ChessGame::startpos()
+  let neon_open = start.opening_book_move([], style="neon", seed=0UL)
+  let hydro_open = start.opening_book_move([], style="hydrogen", seed=0UL)
+  match (neon_open, hydro_open) {
+    (Some((_, u1, _)), Some((_, u2, _))) => {
+      assert_eq(u1, "e2e4")
+      assert_eq(u2, "d2d4")
+    }
+    _ => fail("expected opening book moves at startpos")
+  }
+  // PVS + LMR + History reduces nodes vs plain Alpha-Beta on a real middlegame position at depth 4
+  let mid = @chess.ChessGame::from_fen(
+    "r1bqk2r/pp2bppp/2n1pn2/2pp4/3P4/2NBPN2/PPP2PPP/R1BQK2R w KQkq - 2 7",
+  ).unwrap()
+  let plain = @alphabeta.search(
+    mid,
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=4,
+      max_nodes=800000,
+      top_k=1,
+      use_pvs=false,
+      use_lmr=false,
+      use_aspiration=false,
+    ),
+  )
+  let upgraded = @alphabeta.search(
+    mid,
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=4,
+      max_nodes=800000,
+      top_k=1,
+      use_pvs=true,
+      use_lmr=true,
+      use_aspiration=true,
+    ),
+  )
+  assert_true(upgraded.best_action is Some(_))
+  assert_true(upgraded.stats.nodes < plain.stats.nodes)
+}

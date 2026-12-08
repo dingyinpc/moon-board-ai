@@ -11,6 +11,8 @@ pub fn decode_xiangqi_move(@core.Action) -> @wbgxiaosu/xiangqi.Move?
 
 pub fn encode_xiangqi_move(@wbgxiaosu/xiangqi.Move) -> @core.Action
 
+pub fn lookup_opening_book(Array[String], style? : String, seed? : UInt64) -> (String, String)?
+
 // Errors
 
 // Types and methods
@@ -34,6 +36,7 @@ pub fn XiangqiGame::initial() -> Self
 pub fn XiangqiGame::legal_moves(Self) -> Array[@core.Action]
 pub fn XiangqiGame::long_check_loser(Self) -> @core.Side?
 pub fn XiangqiGame::move_priority(Self, @core.Action) -> Int32
+pub fn XiangqiGame::opening_book_move(Self, Array[String], style? : String, seed? : UInt64) -> (@core.Action, String, String)?
 pub fn XiangqiGame::outcome(Self) -> @core.GameOutcome
 pub fn XiangqiGame::parse_move(Self, String) -> @core.Action?
 pub fn XiangqiGame::position_hash(Self) -> UInt64

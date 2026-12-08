@@ -42,6 +42,61 @@ pub fn GomokuGame::new(
 }
 
 ///|
+/// Reconstructs a `GomokuGame` directly from a flat string of length `size * size`
+/// (`'X'` / `'x'` = First/Black, `'O'` / `'o'` = Second/White, anything else = empty).
+pub fn GomokuGame::from_cells(
+  size : Int32,
+  cells_str : String,
+  turn : @core.Side,
+  candidate_radius~ : Int32 = 2,
+) -> GomokuGame {
+  let s = if size < 5 { 5 } else if size > 15 { 15 } else { size }
+  let r = if candidate_radius < 0 { 0 } else { candidate_radius }
+  let n = s * s
+  let cells = FixedArray::make(n, 0)
+  let mut count = 0
+  let mut hash = 0UL
+  let chars = cells_str.to_array()
+  let limit = if chars.length() < n { chars.length() } else { n }
+  for i in 0..<limit {
+    let ch = chars[i]
+    if ch == 'X' || ch == 'x' {
+      cells[i] = 1
+      count += 1
+      hash = gomoku_zobrist.toggle_piece(hash, i, 0)
+    } else if ch == 'O' || ch == 'o' {
+      cells[i] = 2
+      count += 1
+      hash = gomoku_zobrist.toggle_piece(hash, i, 1)
+    }
+  }
+  if turn == Second {
+    hash = gomoku_zobrist.toggle_side(hash)
+  }
+  let mut out : @core.GameOutcome = Ongoing
+  for idx in 0..<n {
+    let st = cells[idx]
+    if st != 0 && check_five_at(cells, s, idx / s, idx % s, st) {
+      out = if st == 1 { Win(First) } else { Win(Second) }
+      break
+    }
+  }
+  if out == Ongoing && count >= n {
+    out = Draw
+  }
+  {
+    size: s,
+    cells,
+    turn,
+    last_move: -1,
+    stone_count: count,
+    cached_outcome: out,
+    hash,
+    candidate_radius: r,
+  }
+}
+
+///|
 pub fn GomokuGame::board_size(self : GomokuGame) -> Int32 {
   self.size
 }

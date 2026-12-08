@@ -66,3 +66,27 @@ test "Xiangqi supports all 4 engines through unified dispatcher" {
   )
   assert_true(r_mcts.best_action is Some(_))
 }
+
+///|
+test "Xiangqi strategic eval rewards full defense (士象全) & connected crossed pawns, and opening book works" {
+  let full_def = @xiangqi.XiangqiGame::from_fen(
+    "4k4/9/9/9/9/9/9/2B1B4/9/3AKA3 w - - 0 1",
+  ).unwrap()
+  let naked_k = @xiangqi.XiangqiGame::from_fen(
+    "4k4/9/9/9/9/9/9/9/9/4K4 w - - 0 1",
+  ).unwrap()
+  assert_true(full_def.evaluate() > naked_k.evaluate() + 500)
+  // Connected crossed-river pawns beat separated crossed-river pawns
+  let conn = @xiangqi.XiangqiGame::from_fen(
+    "4k4/9/9/3PP4/9/9/9/9/9/4K4 w - - 0 1",
+  ).unwrap()
+  let split = @xiangqi.XiangqiGame::from_fen(
+    "4k4/9/9/2P2P3/9/9/9/9/9/4K4 w - - 0 1",
+  ).unwrap()
+  assert_true(conn.evaluate() > split.evaluate())
+  let init = @xiangqi.XiangqiGame::initial()
+  match init.opening_book_move([], style="neon", seed=0UL) {
+    Some((_, iccs, _)) => assert_eq(iccs, "h2e2")
+    None => fail("expected Xiangqi opening book move")
+  }
+}

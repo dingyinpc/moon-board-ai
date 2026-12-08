@@ -175,16 +175,18 @@ pub fn ChessGame::position_hash(self : ChessGame) -> UInt64 {
 }
 
 ///|
-/// Computes FIDE game outcome: checkmate, stalemate, 50-move, threefold repetition, or insufficient material.
-pub fn ChessGame::outcome(self : ChessGame) -> @core.GameOutcome {
-  let moves = self.pos.legal_moves()
-  if moves.length() == 0 {
-    if self.pos.in_check(self.pos.turn()) {
-      return Win(color_to_side(self.pos.turn().opposite()))
-    } else {
-      return Draw
+fn has_any_legal_chess_move(pos : @moonchess.Position) -> Bool {
+  for mv in pos.pseudo_legal_moves() {
+    if pos.is_legal(mv) {
+      return true
     }
   }
+  false
+}
+
+///|
+/// Computes FIDE game outcome: checkmate, stalemate, 50-move, threefold repetition, or insufficient material.
+pub fn ChessGame::outcome(self : ChessGame) -> @core.GameOutcome {
   if self.pos.halfmove_clock() >= 100 {
     return Draw
   }
@@ -193,6 +195,13 @@ pub fn ChessGame::outcome(self : ChessGame) -> @core.GameOutcome {
   }
   if self.is_insufficient_material() {
     return Draw
+  }
+  if !has_any_legal_chess_move(self.pos) {
+    if self.pos.in_check(self.pos.turn()) {
+      return Win(color_to_side(self.pos.turn().opposite()))
+    } else {
+      return Draw
+    }
   }
   Ongoing
 }

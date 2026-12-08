@@ -12,6 +12,8 @@ pub fn decode_chess_move(@core.Action) -> @moonchess.Move?
 
 pub fn encode_chess_move(@moonchess.Move) -> @core.Action
 
+pub fn lookup_opening_book(Array[String], style? : String, seed? : UInt64) -> (String, String)?
+
 // Errors
 
 // Types and methods
@@ -30,6 +32,7 @@ pub fn ChessGame::in_check(Self) -> Bool
 pub fn ChessGame::is_insufficient_material(Self) -> Bool
 pub fn ChessGame::legal_moves(Self) -> Array[@core.Action]
 pub fn ChessGame::move_priority(Self, @core.Action) -> Int32
+pub fn ChessGame::opening_book_move(Self, Array[String], style? : String, seed? : UInt64) -> (@core.Action, String, String)?
 pub fn ChessGame::outcome(Self) -> @core.GameOutcome
 pub fn ChessGame::parse_move(Self, String) -> @core.Action?
 pub fn ChessGame::position(Self) -> @moonchess.Position

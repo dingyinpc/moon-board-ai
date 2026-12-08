@@ -28,12 +28,16 @@ pub fn GomokuGame::cell_at(Self, Int32, Int32) -> Int32
 pub fn GomokuGame::decode_move(Self, @core.Action) -> (Int32, Int32)
 pub fn GomokuGame::encode_move(Self, Int32, Int32) -> @core.Action
 pub fn GomokuGame::evaluate(Self) -> Int32
+pub fn GomokuGame::find_tactical_move(Self, vcf_depth? : Int32) -> (@core.Action, Int32, String)?
+pub fn GomokuGame::find_vcf(Self, max_depth? : Int32, max_nodes? : Int32) -> Array[@core.Action]?
 pub fn GomokuGame::format_move(Self, @core.Action) -> String
+pub fn GomokuGame::from_cells(Int32, String, @core.Side, candidate_radius? : Int32) -> Self
 pub fn GomokuGame::legal_moves(Self) -> Array[@core.Action]
 pub fn GomokuGame::move_priority(Self, @core.Action) -> Int32
 pub fn GomokuGame::new(size? : Int32, candidate_radius? : Int32) -> Self
 pub fn GomokuGame::outcome(Self) -> @core.GameOutcome
 pub fn GomokuGame::parse_move(Self, String) -> @core.Action?
+pub fn GomokuGame::point_threat_score(Self, Int32, Int32, Int32) -> Int32
 pub fn GomokuGame::position_hash(Self) -> UInt64
 pub fn GomokuGame::render(Self) -> String
 pub fn GomokuGame::side_to_move(Self) -> @core.Side

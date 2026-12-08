@@ -64,9 +64,18 @@ fn xq_pst_bonus(piece : @xq.Piece, idx : Int32) -> Int32 {
 
 ///|
 /// Static Xiangqi evaluation (centipawn-like) from the side-to-move's perspective.
+/// Combines material, geometric positional terms, full Advisor+Elephant defense (`士象全`),
+/// connected crossed-river pawns (`双过河兵`), central cannon (`中炮`), rib-file rooks (`肋道车`),
+/// and side-to-move tempo.
 pub fn XiangqiGame::evaluate(self : XiangqiGame) -> Int32 {
   let mut red_score = 0
   let mut black_score = 0
+  let mut red_advisors = 0
+  let mut red_elephants = 0
+  let mut black_advisors = 0
+  let mut black_elephants = 0
+  let mut red_crossed_pawns = 0
+  let mut black_crossed_pawns = 0
   for idx in 0..<90 {
     match self.board.squares[idx] {
       Some(piece) => {
@@ -74,7 +83,43 @@ pub fn XiangqiGame::evaluate(self : XiangqiGame) -> Int32 {
           King => 0
           _ => xq_piece_value(piece.kind)
         }
-        let val = base + xq_pst_bonus(piece, idx)
+        let file = idx % 9
+        let rank = idx / 9
+        let mut val = base + xq_pst_bonus(piece, idx)
+        match (piece.side, piece.kind) {
+          (Red, Advisor) => red_advisors += 1
+          (Red, Elephant) => red_elephants += 1
+          (Black, Advisor) => black_advisors += 1
+          (Black, Elephant) => black_elephants += 1
+          (Red, Cannon) => if file == 4 { val += 18 }
+          (Black, Cannon) => if file == 4 { val += 18 }
+          (Red, Rook) => if file == 3 || file == 5 { val += 14 }
+          (Black, Rook) => if file == 3 || file == 5 { val += 14 }
+          (Red, Pawn) =>
+            if rank >= 5 {
+              red_crossed_pawns += 1
+              if file + 1 < 9 {
+                match self.board.squares[rank * 9 + file + 1] {
+                  Some(nb) => if nb.side == Red && nb.kind == Pawn { val += 24 }
+                  None => ()
+                }
+              }
+            }
+          (Black, Pawn) =>
+            if rank <= 4 {
+              black_crossed_pawns += 1
+              if file + 1 < 9 {
+                match self.board.squares[rank * 9 + file + 1] {
+                  Some(nb) =>
+                    if nb.side == Black && nb.kind == Pawn {
+                      val += 24
+                    }
+                  None => ()
+                }
+              }
+            }
+          _ => ()
+        }
         match piece.side {
           Red => red_score += val
           Black => black_score += val
@@ -82,6 +127,24 @@ pub fn XiangqiGame::evaluate(self : XiangqiGame) -> Int32 {
       }
       None => ()
     }
+  }
+  // Full Advisor + Elephant defensive synergy (`士象全`)
+  if red_advisors == 2 && red_elephants == 2 {
+    red_score += 28
+  } else if red_advisors == 2 || red_elephants == 2 {
+    red_score += 10
+  }
+  if black_advisors == 2 && black_elephants == 2 {
+    black_score += 28
+  } else if black_advisors == 2 || black_elephants == 2 {
+    black_score += 10
+  }
+  // Multiple crossed-river pawn pressure
+  if red_crossed_pawns >= 2 {
+    red_score += 18 * (red_crossed_pawns - 1)
+  }
+  if black_crossed_pawns >= 2 {
+    black_score += 18 * (black_crossed_pawns - 1)
   }
   let diff = red_score - black_score
   let tempo = 10

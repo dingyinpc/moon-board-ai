@@ -72,3 +72,52 @@ test "Gomoku supports MCTS and Greedy/Random through unified dispatcher" {
   )
   assert_true(r_greedy.best_action is Some(_))
 }
+
+///|
+test "Gomoku native tactical reflex & VCF solver finds win-in-1, forced block, 4-3 fork, and multi-move VCF" {
+  // 1. Immediate win-in-1: Black has h8-i8-j8-k8 -> must play l8 or g8
+  let g1 = play_seq(@gomoku.GomokuGame::new(size=15), [
+    "h8", "a1", "i8", "a2", "j8", "a3", "k8", "a4",
+  ])
+  match g1.find_tactical_move() {
+    Some((act, sc, _)) => {
+      let mv = g1.format_move(act)
+      assert_true(mv == "g8" || mv == "l8")
+      assert_true(@core.is_mate_score(sc))
+    }
+    None => fail("expected instant winning five")
+  }
+  // 2. Mandatory block against opponent's 4-in-a-row
+  let g2 = play_seq(@gomoku.GomokuGame::new(size=15), [
+    "g8", "f8", "h8", "f9", "i8", "f10", "j8",
+  ])
+  match g2.find_tactical_move() {
+    Some((act, _, _)) => assert_eq(g2.format_move(act), "k8")
+    None => fail("expected mandatory block at k8")
+  }
+  // 3. Multi-move VCF forcing sequence: Black plays g8-h8-i8 (blocked at f8 by O) + vertical j6-j7-j9 (so playing j8 makes simultaneous 4 + 4 / open-4!)
+  let g3 = play_seq(@gomoku.GomokuGame::new(size=15), [
+    "g8", "f8", "h8", "a1", "i8", "a3", "j6", "a5", "j7", "a7", "j9", "a9",
+  ])
+  match g3.find_vcf(max_depth=8) {
+    Some(line) => {
+      assert_true(line.length() >= 1)
+      assert_eq(g3.format_move(line[0]), "j8")
+    }
+    None => fail("expected VCF solver to find j8 double-four win")
+  }
+  // 4. GomokuGame::from_cells reconstruction preserves exact stone count and turn
+  let cells = StringBuilder()
+  for i in 0..<81 {
+    if i == 40 {
+      cells.write_char('X')
+    } else if i == 41 {
+      cells.write_char('O')
+    } else {
+      cells.write_char('.')
+    }
+  }
+  let g_rec = @gomoku.GomokuGame::from_cells(9, cells.to_string(), First)
+  assert_eq(g_rec.stone_count(), 2)
+  assert_eq(g_rec.side_to_move(), @core.Side::First)
+}
