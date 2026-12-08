@@ -17,4 +17,12 @@ test "Web bridge creates Chess, Xiangqi, and Gomoku sessions and returns valid J
   assert_true(undone.contains("\"ply\":0"))
   let redone = @web.redo_move()
   assert_true(redone.contains("\"ply\":1"))
+  // Native MoonBit flagship Neon & Hydrogen work directly in web bridge (zero Python!)
+  ignore(@web.create_game("chess", ""))
+  let neon_open = @web.compute_ai("neon", 3, 3, false)
+  assert_true(neon_open.contains("\"best_notation\":\"e2e4\""))
+  assert_true(neon_open.contains("开局库"))
+  let hydro_open = @web.compute_ai("hydrogen", 3, 3, false)
+  assert_true(hydro_open.contains("\"best_notation\":\"d2d4\""))
+  assert_true(@web.render_ascii().length() > 20)
 }

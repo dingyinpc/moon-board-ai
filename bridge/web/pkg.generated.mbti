@@ -12,6 +12,8 @@ pub fn play_move(String) -> String
 
 pub fn redo_move() -> String
 
+pub fn render_ascii() -> String
+
 pub fn run_arena_quick(String, Int32) -> String
 
 pub fn undo_move(Int32) -> String

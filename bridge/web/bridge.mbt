@@ -11,6 +11,21 @@ let active : Ref[ActiveSession] = Ref(
 )
 
 ///|
+let active_from_custom_fen : Ref[Bool] = Ref(false)
+
+///|
+let web_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
+  @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=4,
+      max_nodes=350000,
+      tt_size_pow2=16,
+      top_k=3,
+    ),
+  ),
+)
+
+///|
 fn json_escape(s : String) -> String {
   let buf = StringBuilder()
   for ch in s {
@@ -204,7 +219,10 @@ fn serialize_state() -> String {
 }
 
 ///|
-fn serialize_search_response(res : @core.SearchResult) -> String {
+fn serialize_search_response(
+  res : @core.SearchResult,
+  note~ : String = "",
+) -> String {
   let mate_json = match @core.mate_in_moves(res.score) {
     Some(m) => "\{m}"
     None => "null"
@@ -222,7 +240,7 @@ fn serialize_search_response(res : @core.SearchResult) -> String {
     )
   }
   top_buf.write_string("]")
-  "{\"best_notation\":\"\{json_escape(res.best_notation)}\",\"score\":\{res.score},\"mate_in\":\{mate_json},\"pv\":\{json_str_array(res.pv_notations)},\"top_moves\":\{top_buf.to_string()},\"stats\":{\"nodes\":\{res.stats.nodes},\"qnodes\":\{res.stats.qnodes},\"tt_hits\":\{res.stats.tt_hits},\"tt_cutoffs\":\{res.stats.tt_cutoffs},\"completed_depth\":\{res.stats.completed_depth},\"simulations\":\{res.stats.simulations}},\"state\":\{serialize_state()}}"
+  "{\"best_notation\":\"\{json_escape(res.best_notation)}\",\"score\":\{res.score},\"mate_in\":\{mate_json},\"note\":\"\{json_escape(note)}\",\"pv\":\{json_str_array(res.pv_notations)},\"top_moves\":\{top_buf.to_string()},\"stats\":{\"nodes\":\{res.stats.nodes},\"qnodes\":\{res.stats.qnodes},\"tt_hits\":\{res.stats.tt_hits},\"tt_cutoffs\":\{res.stats.tt_cutoffs},\"completed_depth\":\{res.stats.completed_depth},\"simulations\":\{res.stats.simulations}},\"state\":\{serialize_state()}}"
 }
 
 ///|
@@ -232,6 +250,8 @@ fn serialize_search_response(res : @core.SearchResult) -> String {
 pub fn create_game(kind : String, fen : String) -> String {
   let k = kind.trim().to_owned().to_lower()
   let clean_fen = fen.trim().to_owned()
+  web_ab.val.clear_tt()
+  active_from_custom_fen.val = clean_fen.length() > 0
   if k == "chess" {
     if clean_fen.length() > 0 {
       match @chess.ChessGame::from_fen(clean_fen) {
@@ -274,6 +294,17 @@ pub fn create_game(kind : String, fen : String) -> String {
 #export_name("get_state")
 pub fn get_state() -> String {
   serialize_state()
+}
+
+///|
+/// Renders the current board as clean ASCII text (used by zero-Python terminal Human-vs-MoonBit play).
+#export_name("render_ascii")
+pub fn render_ascii() -> String {
+  match active.val {
+    Chess(sess) => sess.current().render()
+    Xiangqi(sess) => sess.current().render()
+    Gomoku(sess) => sess.current().render()
+  }
 }
 
 ///|
@@ -344,7 +375,33 @@ pub fn redo_move() -> String {
 }
 
 ///|
-/// Computes an AI move or Top-K hint using any of the 4 engines or 4 difficulty presets.
+fn make_instant_result(
+  act : @core.Action,
+  notation : String,
+  score : Int32,
+) -> @core.SearchResult {
+  {
+    best_action: Some(act),
+    best_notation: notation,
+    score,
+    pv: [act],
+    pv_notations: [notation],
+    top_moves: [@core.ScoredMove::new(act, notation, score)],
+    stats: {
+      nodes: 1,
+      qnodes: 0,
+      tt_hits: 0,
+      tt_cutoffs: 0,
+      completed_depth: 1,
+      simulations: 0,
+    },
+  }
+}
+
+///|
+/// Computes an AI move or Top-K hint using native MoonBit engines:
+/// `"neon"` / `"hydrogen"` (flagship PVS+LMR+History + Opening Books + Gomoku VCF),
+/// `"alphabeta"`, `"mcts"`, `"greedy"`, `"random"`, or 4 SDK difficulty presets.
 #export_name("compute_ai")
 pub fn compute_ai(
   engine_name : String,
@@ -352,79 +409,194 @@ pub fn compute_ai(
   top_k : Int32,
   apply_move : Bool,
 ) -> String {
-  let engine = build_engine(engine_name, param, top_k)
-  let res = match active.val {
-    Chess(sess) =>
-      if apply_move {
-        match sess.ai_move(engine) {
-          Ok((_, r)) => r
-          Err(_) => @core.SearchResult::empty()
+  let name = engine_name.trim().to_owned().to_lower()
+  let k = if top_k < 1 { 1 } else if top_k > 8 { 8 } else { top_k }
+  let is_flagship = name == "neon" || name == "hydrogen"
+  let flagship_depth = if param < 1 {
+    if name == "hydrogen" {
+      4
+    } else {
+      3
+    }
+  } else if param > 6 {
+    6
+  } else {
+    param
+  }
+  let engine = build_engine(engine_name, param, k)
+  let (res, note) : (@core.SearchResult, String) = match active.val {
+    Chess(sess) => {
+      if is_flagship && !active_from_custom_fen.val && sess.ply_count() <= 10 {
+        let hist : Array[String] = []
+        for rec in sess.history() {
+          hist.push(rec.notation)
         }
-      } else {
-        sess.hint(engine)
-      }
-    Xiangqi(sess) =>
-      if apply_move {
-        match sess.ai_move(engine) {
-          Ok((_, r)) => r
-          Err(_) => @core.SearchResult::empty()
-        }
-      } else {
-        sess.hint(engine)
-      }
-    Gomoku(sess) => {
-      // Check instant tactical win/block/VCF in pure MoonBit before deep search
-      let cur = sess.current()
-      let use_vcf = match engine {
-        AlphaBeta(_) => true
-        _ => false
-      }
-      if use_vcf {
-        match cur.find_tactical_move() {
-          Some((act, sc, _)) => {
-            let notation = cur.format_move(act)
-            let vcf_res : @core.SearchResult = {
-              best_action: Some(act),
-              best_notation: notation,
-              score: sc,
-              pv: [act],
-              pv_notations: [notation],
-              top_moves: [@core.ScoredMove::new(act, notation, sc)],
-              stats: {
-                nodes: 1,
-                qnodes: 0,
-                tt_hits: 0,
-                tt_cutoffs: 0,
-                completed_depth: 1,
-                simulations: 0,
-              },
-            }
+        match
+          sess
+          .current()
+          .opening_book_move(hist, style=name, seed=hist.length().to_uint64()) {
+          Some((act, uci, book_note)) => {
+            let book_res = make_instant_result(act, uci, 15)
             if apply_move {
               ignore(sess.play_action(act))
             }
-            vcf_res
+            return serialize_search_response(
+              book_res,
+              note="开局库：\{book_note}",
+            )
           }
-          None =>
-            if apply_move {
-              match sess.ai_move(engine) {
-                Ok((_, r)) => r
-                Err(_) => @core.SearchResult::empty()
-              }
-            } else {
-              sess.hint(engine)
-            }
+          None => ()
         }
+      }
+      if is_flagship || name == "alphabeta" {
+        let eng = web_ab.val.with_config(
+          @alphabeta.AlphaBetaConfig::new(
+            max_depth=flagship_depth,
+            max_nodes=350000,
+            use_quiescence=true,
+            max_qdepth=6,
+            tt_size_pow2=16,
+            top_k=k,
+          ),
+        )
+        let r = eng.search(sess.current())
+        if apply_move {
+          match r.best_action {
+            Some(act) => ignore(sess.play_action(act))
+            None => ()
+          }
+        }
+        (
+          r,
+          if is_flagship {
+            "MoonBit \{name} PVS+LMR"
+          } else {
+            "MoonBit Alpha-Beta PVS+LMR"
+          },
+        )
       } else if apply_move {
         match sess.ai_move(engine) {
-          Ok((_, r)) => r
-          Err(_) => @core.SearchResult::empty()
+          Ok((_, r)) => (r, "")
+          Err(_) => (@core.SearchResult::empty(), "")
         }
       } else {
-        sess.hint(engine)
+        (sess.hint(engine), "")
+      }
+    }
+    Xiangqi(sess) => {
+      if is_flagship && !active_from_custom_fen.val && sess.ply_count() <= 8 {
+        let hist : Array[String] = []
+        for rec in sess.history() {
+          hist.push(rec.notation)
+        }
+        match
+          sess
+          .current()
+          .opening_book_move(hist, style=name, seed=hist.length().to_uint64()) {
+          Some((act, iccs, book_note)) => {
+            let book_res = make_instant_result(act, iccs, 15)
+            if apply_move {
+              ignore(sess.play_action(act))
+            }
+            return serialize_search_response(
+              book_res,
+              note="象棋开局库：\{book_note}",
+            )
+          }
+          None => ()
+        }
+      }
+      if is_flagship || name == "alphabeta" {
+        let xq_d = if flagship_depth > 4 { 4 } else { flagship_depth }
+        let eng = web_ab.val.with_config(
+          @alphabeta.AlphaBetaConfig::new(
+            max_depth=xq_d,
+            max_nodes=300000,
+            use_quiescence=true,
+            max_qdepth=6,
+            tt_size_pow2=16,
+            top_k=k,
+          ),
+        )
+        let r = eng.search(sess.current())
+        if apply_move {
+          match r.best_action {
+            Some(act) => ignore(sess.play_action(act))
+            None => ()
+          }
+        }
+        (
+          r,
+          if is_flagship {
+            "MoonBit \{name} 象棋 PVS+LMR"
+          } else {
+            "MoonBit Alpha-Beta PVS+LMR"
+          },
+        )
+      } else if apply_move {
+        match sess.ai_move(engine) {
+          Ok((_, r)) => (r, "")
+          Err(_) => (@core.SearchResult::empty(), "")
+        }
+      } else {
+        (sess.hint(engine), "")
+      }
+    }
+    Gomoku(sess) => {
+      let cur = sess.current()
+      let use_vcf = is_flagship ||
+        (match engine {
+          AlphaBeta(_) => true
+          _ => false
+        })
+      if use_vcf {
+        let vcf_d = if name == "hydrogen" { 12 } else { 10 }
+        match cur.find_tactical_move(vcf_depth=vcf_d) {
+          Some((act, sc, reason)) => {
+            let notation = cur.format_move(act)
+            let vcf_res = make_instant_result(act, notation, sc)
+            if apply_move {
+              ignore(sess.play_action(act))
+            }
+            return serialize_search_response(
+              vcf_res,
+              note="MoonBit 战术/VCF：\{reason}",
+            )
+          }
+          None => ()
+        }
+      }
+      if is_flagship || name == "alphabeta" {
+        let gm_d = if flagship_depth > 3 { 3 } else { flagship_depth }
+        let eng = web_ab.val.with_config(
+          @alphabeta.AlphaBetaConfig::new(
+            max_depth=gm_d,
+            max_nodes=200000,
+            use_quiescence=true,
+            max_qdepth=4,
+            tt_size_pow2=16,
+            top_k=k,
+          ),
+        )
+        let r = eng.search(cur)
+        if apply_move {
+          match r.best_action {
+            Some(act) => ignore(sess.play_action(act))
+            None => ()
+          }
+        }
+        (r, if is_flagship { "MoonBit \{name} 五子棋 PVS" } else { "" })
+      } else if apply_move {
+        match sess.ai_move(engine) {
+          Ok((_, r)) => (r, "")
+          Err(_) => (@core.SearchResult::empty(), "")
+        }
+      } else {
+        (sess.hint(engine), "")
       }
     }
   }
-  serialize_search_response(res)
+  serialize_search_response(res, note~)
 }
 
 ///|

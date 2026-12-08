@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>moon-board-ai · MoonBit 多棋类可视化 AI 对弈工坊</title>
-    <link rel="stylesheet" href="./style.css?v=20261204f" />
+    <title>moon-board-ai · MoonBit 原生多棋类人机对弈平台</title>
+    <link rel="stylesheet" href="./style.css?v=20261208a" />
   </head>
   <body>
     <div id="svg-defs-host"></div>
@@ -23,7 +23,7 @@
         <span class="badge">MoonBit · Wasm / JS</span>
         <div class="brand-text">
           <h1>moon-board-ai</h1>
-          <span class="subtitle">通用棋类博弈 AI 引擎 · Python 脚本可视化实时对弈工坊</span>
+          <span class="subtitle">纯 MoonBit 零 Python 驱动 · 三棋人机对弈与双 AI 步进观战</span>
         </div>
       </div>
 
@@ -116,54 +116,23 @@
         </div>
       </section>
 
-      <!-- Right: Python Script Workshop, Dual-Side Matchup, Live Telemetry & Bot I/O -->
+      <!-- Right: MoonBit-First Matchup, Live Telemetry, History & Optional Python Interop -->
       <aside class="sidebar">
-        <!-- 1. Python Script Workshop (Drag & Drop + One-Click Import) -->
-        <div class="card python-workshop-card">
-          <div class="card-head">
-            <h2>🐍 Python AI 脚本工坊</h2>
-            <span class="studio-status" id="studio-status">检测本地沙盒中...</span>
-          </div>
-
-          <div class="dropzone" id="py-dropzone" tabindex="0" role="button" aria-label="拖入或点击导入 Python 脚本">
-            <input id="py-file-input" type="file" accept=".py" hidden />
-            <div class="dropzone-icon">📂</div>
-            <div class="dropzone-text">
-              <strong>拖入任意 <code>.py</code> 脚本到这里，或点击选择文件</strong>
-              <span>自动识别 <code>def choose_move(state)</code> 与标准 UCI / UCCI 协议，导入后立即上盘一步步对弈</span>
-            </div>
-          </div>
-
-          <div class="builtin-row">
-            <span class="mini-label">一键导入内置示例脚本：</span>
-            <div id="builtin-bots-bar" class="builtin-chips">
-              <span class="empty-hint">等待本地 Python 沙盒响应...</span>
-            </div>
-          </div>
-
-          <div class="imported-section">
-            <div class="imported-head">
-              <span class="mini-label">已导入脚本（可一键设为对手或与 MoonBit 对战）</span>
-              <button id="btn-download-template" class="link-btn" type="button">⬇ 下载 Python 模板</button>
-            </div>
-            <div id="imported-bots-list" class="imported-bots-list">
-              <div class="empty-hint">尚未导入脚本 —— 点击上方「一键导入」或直接拖入 `.py` 文件</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. Quick Matchup & Engine Parameters -->
+        <!-- 1. MoonBit-First Quick Matchup & Engine Parameters (100% Zero-Python!) -->
         <div class="card">
-          <h2>快捷对阵与引擎参数</h2>
+          <div class="card-head">
+            <h2>🌙 MoonBit 原生人机与双 AI 对阵</h2>
+            <span class="studio-status" id="studio-status">纯 MoonBit 零 Python 驱动</span>
+          </div>
           <div class="quick-match-bar">
-            <button type="button" class="quick-chip" id="qm-human-moon">👤 人机 vs MoonBit</button>
-            <button type="button" class="quick-chip" id="qm-human-py">👤 人机 vs Python</button>
-            <button type="button" class="quick-chip" id="qm-moon-py">🌙 MoonBit vs 🐍 Python</button>
+            <button type="button" class="quick-chip" id="qm-human-moon">👤 人机 vs MoonBit Neon</button>
+            <button type="button" class="quick-chip" id="qm-human-mcts">👤 人机 vs MoonBit MCTS</button>
+            <button type="button" class="quick-chip" id="qm-neon-hydro">🌙 Neon vs Hydrogen</button>
             <button type="button" class="quick-chip" id="qm-free">♟ 自由摆棋</button>
           </div>
           <div class="form-grid">
             <label id="param-label">
-              MoonBit 深度 / 模拟次数
+              MoonBit 深度 / MCTS 模拟数
               <input id="engine-param" type="number" min="1" max="600" value="3" />
             </label>
             <label id="promo-label">
@@ -178,17 +147,17 @@
           </div>
         </div>
 
-        <!-- 3. Live Explainable Telemetry + Transparent Python Script I/O Log -->
+        <!-- 2. Live Explainable Telemetry + Engine Log -->
         <div class="card">
           <div class="card-head">
-            <h2>实时思考与脚本通信日志</h2>
+            <h2>实时思考与可解释评估</h2>
             <span class="actor-badge" id="telemetry-actor">待落子</span>
           </div>
 
           <div class="telemetry-grid">
             <div class="metric"><span>最新走法</span><strong id="m-best">—</strong></div>
             <div class="metric"><span>局面评估</span><strong id="m-score">—</strong></div>
-            <div class="metric"><span>深度 / 协议</span><strong id="m-depth">—</strong></div>
+            <div class="metric"><span>深度 / 策略</span><strong id="m-depth">—</strong></div>
             <div class="metric"><span>节点 / 静态</span><strong id="m-nodes">—</strong></div>
             <div class="metric"><span>TT 命中 / 截断</span><strong id="m-tt">—</strong></div>
             <div class="metric"><span>思考耗时</span><strong id="m-time">—</strong></div>
@@ -199,21 +168,21 @@
             <code id="pv-line">—</code>
           </div>
 
-          <div class="bot-log-wrap" id="bot-log-wrap">
-            <div class="bot-log-head">
-              <h3>真实脚本 I/O 通信与裁判校验记录</h3>
-              <button id="btn-clear-log" class="link-btn" type="button">清空日志</button>
-            </div>
-            <pre id="bot-io-log" class="bot-io-log">导入并运行 Python 脚本后，这里将实时展示每一手发送给脚本的 FEN / 合法走法、脚本返回的 bestmove 与 MoonBit 规则裁判核验结果。</pre>
-          </div>
-
           <h3>MoonBit Top-K 候选走法评分（点击可直接落子）</h3>
           <div id="top-moves-list" class="top-moves-list">
             <div class="empty-hint">点击「提示 Top-3」或让 MoonBit 落子查看候选分析</div>
           </div>
+
+          <div class="bot-log-wrap" id="bot-log-wrap">
+            <div class="bot-log-head">
+              <h3>引擎思考与对弈记录</h3>
+              <button id="btn-clear-log" class="link-btn" type="button">清空日志</button>
+            </div>
+            <pre id="bot-io-log" class="bot-io-log">纯 MoonBit 编译引擎已就绪（无需 Python）：落子后将实时展示开局库、PVS+LMR 搜索深度、节点数、VCF 杀招与耗时。</pre>
+          </div>
         </div>
 
-        <!-- 4. Move History -->
+        <!-- 3. Move History -->
         <div class="card">
           <div class="card-head">
             <h2>着法记录 (History)</h2>
@@ -221,6 +190,40 @@
           </div>
           <div id="history-list" class="history-list"></div>
         </div>
+
+        <!-- 4. Optional External Python Script Interop (Collapsed by Default) -->
+        <details class="card python-workshop-card">
+          <summary class="card-head" style="cursor:pointer;list-style:none;">
+            <h2>🐍 可选：外部 Python 脚本对接评测</h2>
+            <span class="mini-label">展开导入</span>
+          </summary>
+
+          <div class="dropzone" id="py-dropzone" tabindex="0" role="button" aria-label="拖入或点击导入 Python 脚本" style="margin-top:10px;">
+            <input id="py-file-input" type="file" accept=".py" hidden />
+            <div class="dropzone-icon">📂</div>
+            <div class="dropzone-text">
+              <strong>拖入任意 <code>.py</code> 脚本与 MoonBit 对战对比</strong>
+              <span>支持 <code>def choose_move(state)</code> 与标准 UCI / UCCI 协议（需用 <code>python tools/web_studio.py</code> 启动）</span>
+            </div>
+          </div>
+
+          <div class="builtin-row">
+            <span class="mini-label">内置对照脚本：</span>
+            <div id="builtin-bots-bar" class="builtin-chips">
+              <span class="empty-hint">当前为零 Python 纯 MoonBit 模式</span>
+            </div>
+          </div>
+
+          <div class="imported-section">
+            <div class="imported-head">
+              <span class="mini-label">已导入外部脚本</span>
+              <button id="btn-download-template" class="link-btn" type="button">⬇ 下载 Python 模板</button>
+            </div>
+            <div id="imported-bots-list" class="imported-bots-list">
+              <div class="empty-hint">当前使用纯 MoonBit 原生引擎，无需导入 Python 脚本即可直接对弈</div>
+            </div>
+          </div>
+        </details>
       </aside>
     </main>
 
@@ -263,6 +266,6 @@
     </div>
 
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="./app.js?v=20261204f"></script>
+    <script type="module" src="./app.js?v=20261208a"></script>
   </body>
 </html>

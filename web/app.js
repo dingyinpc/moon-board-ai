@@ -24,12 +24,15 @@ async function loadEngine() {
     }
   }
   throw new Error(
-    "无法加载 MoonBit 编译产物。请先运行 `web/build.ps1` 并通过 `python tools/web_studio.py` 启动。"
+    "无法加载 MoonBit 编译产物。请先运行 `web/build.ps1` 并通过 `node bin/moon-studio.mjs` 启动。"
   );
 }
 
 const MOONBIT_ENGINES = [
-  { id: "moon:alphabeta", label: "🌙 MoonBit · Alpha-Beta（强搜+静态+TT）", short: "🌙 MoonBit Alpha-Beta", engine: "alphabeta" },
+  { id: "moon:neon", label: "🌙 MoonBit Neon（旗舰 PVS+LMR+开局库+VCF）", short: "🌙 MoonBit Neon", engine: "neon" },
+  { id: "moon:hydrogen", label: "🌙 MoonBit Hydrogen（动态攻杀 PVS+LMR+VCF）", short: "🌙 MoonBit Hydrogen", engine: "hydrogen" },
+  { id: "moon:alphabeta", label: "🌙 MoonBit · Alpha-Beta（PVS+静态+TT）", short: "🌙 MoonBit Alpha-Beta", engine: "alphabeta" },
+  { id: "moon:mcts", label: "🌙 MoonBit · UCT MCTS（蒙特卡洛树搜索）", short: "🌙 MoonBit MCTS", engine: "mcts" },
   { id: "moon:beginner", label: "🌙 SDK 预设 · Beginner（新手）", short: "🌙 SDK Beginner", engine: "beginner" },
   { id: "moon:intermediate", label: "🌙 SDK 预设 · Intermediate（进阶）", short: "🌙 SDK Intermediate", engine: "intermediate" },
   { id: "moon:hard", label: "🌙 SDK 预设 · Hard（困难）", short: "🌙 SDK Hard", engine: "hard" },
@@ -341,7 +344,7 @@ function showGameOverBanner(state) {
 
 function rebuildPlayerSelects(preserveSelection = true) {
   const prevFirst = preserveSelection ? $("first-player").value : "human";
-  const prevSecond = preserveSelection ? $("second-player").value : "moon:alphabeta";
+  const prevSecond = preserveSelection ? $("second-player").value : "moon:neon";
 
   const buildOptions = (sel) => {
     sel.innerHTML = "";
@@ -390,7 +393,7 @@ function renderBuiltinButtons() {
   const bar = $("builtin-bots-bar");
   bar.innerHTML = "";
   if (!studioOnline) {
-    bar.innerHTML = `<span class="empty-hint">请用 <code>python tools/web_studio.py</code> 启动本页面以启用 Python 脚本实时对弈</span>`;
+    bar.innerHTML = `<span class="empty-hint">当前为零 Python 纯 MoonBit 模式（无需 Python 即可玩全部 8 个 MoonBit 引擎）</span>`;
     return;
   }
   for (const b of builtinBots) {
@@ -497,14 +500,14 @@ async function probeStudioBackend() {
     studioOnline = true;
     builtinBots = data.builtin_bots || [];
     importedBots = data.imported_bots || [];
-    statusEl.textContent = `● Python ${data.python_version} 实时沙盒已连接`;
+    statusEl.textContent = `● 纯 MoonBit + Python ${data.python_version} 扩展`;
     statusEl.className = "studio-status connected";
   } catch (_) {
     studioOnline = false;
     builtinBots = [];
     importedBots = [];
-    statusEl.textContent = "○ 静态模式（运行 web_studio.py 开启脚本）";
-    statusEl.className = "studio-status offline";
+    statusEl.textContent = "● 纯 MoonBit 零 Python 驱动";
+    statusEl.className = "studio-status connected";
   }
   renderBuiltinButtons();
   renderImportedBots();
@@ -588,7 +591,7 @@ async function removeImportedBot(botId) {
     if (data.ok) {
       importedBots = data.imported_bots || [];
       if ($("first-player").value === botId) $("first-player").value = "human";
-      if ($("second-player").value === botId) $("second-player").value = "moon:alphabeta";
+      if ($("second-player").value === botId) $("second-player").value = "moon:neon";
       renderBuiltinButtons();
       renderImportedBots();
       rebuildPlayerSelects(true);
@@ -1337,7 +1340,15 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
   if (isAnimating || isThinking || !engineMod || !currentState || currentState.outcome !== "Ongoing") {
     return false;
   }
-  const param = parseInt($("engine-param").value, 10) || 3;
+  const rawParam = parseInt($("engine-param").value, 10) || 3;
+  const param =
+    engineName === "mcts"
+      ? rawParam < 20
+        ? 120
+        : rawParam
+      : rawParam > 6
+        ? 3
+        : rawParam;
   const prevState = currentState;
   const myGen = gameGeneration;
 
@@ -1362,7 +1373,7 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
   $("telemetry-actor").textContent = engineLabel;
   $("m-best").textContent = data.best_notation || "—";
   $("m-score").textContent = formatScore(data.score, data.mate_in);
-  $("m-depth").textContent = `深度 ${data.stats.completed_depth}`;
+  $("m-depth").textContent = data.note ? data.note : `深度 ${data.stats.completed_depth}`;
   $("m-nodes").textContent = `${data.stats.nodes} / ${data.stats.qnodes}`;
   $("m-tt").textContent = `${data.stats.tt_hits} / ${data.stats.tt_cutoffs}`;
   $("m-time").textContent = `${elapsed} ms`;
@@ -1377,9 +1388,10 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
     hintMoves = [];
     moveActors = moveActors.slice(0, prevState.history.length);
     moveActors.push({ kind: "moon", name: engineLabel, timeMs: elapsed });
+    const noteSuffix = data.note ? ` | ${data.note}` : "";
     appendBotLog(
       [
-        `[第 ${prevState.ply + 1} 步] ${engineLabel} -> ${data.best_notation} | 评估 ${formatScore(data.score, data.mate_in)} | 深度 ${data.stats.completed_depth} | ${elapsed} ms`,
+        `[第 ${prevState.ply + 1} 步] ${engineLabel} -> ${data.best_notation} | 评估 ${formatScore(data.score, data.mate_in)} | 深度 ${data.stats.completed_depth}${noteSuffix} | ${elapsed} ms`,
       ]
     );
     await transitionWithAnimation(prevState, data.state, data.best_notation);
@@ -1760,48 +1772,38 @@ async function init() {
     showToast("已交换先手与后手执棋方");
   };
 
-  // Quick matchup shortcuts
+  // Quick matchup shortcuts (100% Zero-Python Native MoonBit!)
   $("qm-human-moon").onclick = () => {
     stopAutoPlay();
     $("first-player").value = "human";
-    $("second-player").value = "moon:alphabeta";
+    $("second-player").value = "moon:neon";
+    if ((parseInt($("engine-param").value, 10) || 3) > 6) {
+      $("engine-param").value = "3";
+    }
     renderStatus();
-    showToast("已切换：你（先手）vs MoonBit Alpha-Beta");
+    showToast("已切换：你（先手）vs 🌙 MoonBit Neon（纯 MoonBit 零 Python）");
   };
 
-  $("qm-human-py").onclick = async () => {
+  $("qm-human-mcts").onclick = () => {
     stopAutoPlay();
-    if (importedBots.length === 0) {
-      if (studioOnline && builtinBots.length > 0) {
-        await importBuiltinBot(builtinBots[0].id);
-        $("first-player").value = "human";
-        renderStatus();
-        return;
-      }
-      showToast("请先点击上方一键导入或拖入一个 .py 脚本");
-      return;
-    }
     $("first-player").value = "human";
-    $("second-player").value = importedBots[0].id;
+    $("second-player").value = "moon:mcts";
+    if ((parseInt($("engine-param").value, 10) || 3) < 40) {
+      $("engine-param").value = "120";
+    }
     renderStatus();
-    showToast(`已切换：你（先手）vs 🐍 ${importedBots[0].label || importedBots[0].filename}`);
-    maybeTriggerNextTurn();
+    showToast("已切换：你（先手）vs 🌙 MoonBit UCT MCTS（120 次模拟）");
   };
 
-  $("qm-moon-py").onclick = async () => {
+  $("qm-neon-hydro").onclick = () => {
     stopAutoPlay();
-    if (importedBots.length === 0) {
-      if (studioOnline && builtinBots.length > 0) {
-        await importBuiltinBot(builtinBots[0].id);
-      } else {
-        showToast("请先导入一个 .py 脚本");
-        return;
-      }
+    $("first-player").value = "moon:neon";
+    $("second-player").value = "moon:hydrogen";
+    if ((parseInt($("engine-param").value, 10) || 3) > 6) {
+      $("engine-param").value = "3";
     }
-    $("first-player").value = "moon:alphabeta";
-    $("second-player").value = importedBots[0].id;
     renderStatus();
-    showToast(`已切换：MoonBit Alpha-Beta vs 🐍 ${importedBots[0].label || importedBots[0].filename}，点击「▶ 开始自动对弈」即可一步步观看！`);
+    showToast("已就绪：🌙 MoonBit Neon vs 🌙 MoonBit Hydrogen，点击「▶ 开始自动对弈」零 Python 步进观战！");
   };
 
   $("qm-free").onclick = () => {
