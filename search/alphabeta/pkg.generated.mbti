@@ -21,9 +21,12 @@ pub(all) struct AlphaBetaConfig {
   max_qdepth : Int32
   tt_size_pow2 : Int32
   top_k : Int32
+  use_pvs : Bool
+  use_lmr : Bool
+  use_aspiration : Bool
 }
 pub fn AlphaBetaConfig::default() -> Self
-pub fn AlphaBetaConfig::new(max_depth? : Int32, max_nodes? : Int32, use_quiescence? : Bool, max_qdepth? : Int32, tt_size_pow2? : Int32, top_k? : Int32) -> Self
+pub fn AlphaBetaConfig::new(max_depth? : Int32, max_nodes? : Int32, use_quiescence? : Bool, max_qdepth? : Int32, tt_size_pow2? : Int32, top_k? : Int32, use_pvs? : Bool, use_lmr? : Bool, use_aspiration? : Bool) -> Self
 
 pub struct AlphaBetaEngine {
   config : AlphaBetaConfig
@@ -69,6 +72,7 @@ pub struct SearchCtx {
   stop_probe : () -> Bool
   killer1 : FixedArray[Int32]
   killer2 : FixedArray[Int32]
+  history : FixedArray[Int32]
 }
 
 // Type aliases

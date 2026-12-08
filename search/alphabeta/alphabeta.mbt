@@ -2,7 +2,13 @@
 const MAX_PLY : Int32 = 64
 
 ///|
-/// Configuration for the Negamax Alpha-Beta search engine.
+const HISTORY_MASK : Int32 = 1023
+
+///|
+const HISTORY_MAX : Int32 = 12000
+
+///|
+/// Configuration for the Negamax / PVS Alpha-Beta search engine.
 #derive(Eq, @debug.Debug)
 pub(all) struct AlphaBetaConfig {
   max_depth : Int32
@@ -11,6 +17,9 @@ pub(all) struct AlphaBetaConfig {
   max_qdepth : Int32
   tt_size_pow2 : Int32
   top_k : Int32
+  use_pvs : Bool
+  use_lmr : Bool
+  use_aspiration : Bool
 }
 
 ///|
@@ -22,6 +31,9 @@ pub fn AlphaBetaConfig::default() -> AlphaBetaConfig {
     max_qdepth: 8,
     tt_size_pow2: 15,
     top_k: 3,
+    use_pvs: true,
+    use_lmr: true,
+    use_aspiration: true,
   }
 }
 
@@ -33,6 +45,9 @@ pub fn AlphaBetaConfig::new(
   max_qdepth~ : Int32 = 8,
   tt_size_pow2~ : Int32 = 15,
   top_k~ : Int32 = 3,
+  use_pvs~ : Bool = true,
+  use_lmr~ : Bool = true,
+  use_aspiration~ : Bool = true,
 ) -> AlphaBetaConfig {
   {
     max_depth: if max_depth < 1 {
@@ -61,6 +76,9 @@ pub fn AlphaBetaConfig::new(
     } else {
       top_k
     },
+    use_pvs,
+    use_lmr,
+    use_aspiration,
   }
 }
 
@@ -75,6 +93,7 @@ pub struct SearchCtx {
   stop_probe : () -> Bool
   killer1 : FixedArray[Int32]
   killer2 : FixedArray[Int32]
+  history : FixedArray[Int32]
 }
 
 ///|
@@ -93,6 +112,7 @@ fn SearchCtx::new(
     stop_probe,
     killer1: FixedArray::make(MAX_PLY, @core.NO_ACTION_RAW),
     killer2: FixedArray::make(MAX_PLY, @core.NO_ACTION_RAW),
+    history: FixedArray::make(2048, 0),
   }
 }
 
@@ -110,6 +130,34 @@ fn SearchCtx::check_budget(self : SearchCtx) -> Bool {
     return true
   }
   false
+}
+
+///|
+fn history_index(side : @core.Side, raw : Int32) -> Int32 {
+  let slot = (raw ^ (raw >> 6) ^ (raw >> 12)) & HISTORY_MASK
+  (side.index() << 10) | slot
+}
+
+///|
+fn SearchCtx::history_score(
+  self : SearchCtx,
+  side : @core.Side,
+  raw : Int32,
+) -> Int32 {
+  self.history[history_index(side, raw)]
+}
+
+///|
+fn SearchCtx::record_history(
+  self : SearchCtx,
+  side : @core.Side,
+  action : @core.Action,
+  depth : Int32,
+) -> Unit {
+  let idx = history_index(side, action.raw())
+  let bonus = depth * depth * 4
+  let next = self.history[idx] + bonus
+  self.history[idx] = if next > HISTORY_MAX { HISTORY_MAX } else { next }
 }
 
 ///|
@@ -147,16 +195,21 @@ fn terminal_score(
 }
 
 ///|
-fn[G : @core.EvaluatableGame] order_moves(
+fn[G : @core.EvaluatableGame] order_moves_with_quiet(
   game : G,
   moves : Array[@core.Action],
   tt_move : @core.Action,
   ctx : SearchCtx,
   ply : Int32,
-) -> Array[@core.Action] {
+) -> (Array[@core.Action], Array[Bool]) {
   let n = moves.length()
+  let quiet_flags = Array::make(n, true)
   if n <= 1 {
-    return moves
+    if n == 1 {
+      quiet_flags[0] = @core.EvaluatableGame::move_priority(game, moves[0]) <
+        50000
+    }
+    return (moves, quiet_flags)
   }
   let k1 = if ply >= 0 && ply < MAX_PLY {
     ctx.killer1[ply]
@@ -168,36 +221,57 @@ fn[G : @core.EvaluatableGame] order_moves(
   } else {
     @core.NO_ACTION_RAW
   }
+  let side = @core.BoardGame::side_to_move(game)
   let scores = Array::make(n, 0)
   for i in 0..<n {
     let mv = moves[i]
     let raw = mv.raw()
     if tt_move.is_valid() && raw == tt_move.raw() {
       scores[i] = 100000000
+      quiet_flags[i] = false
     } else {
       let mut p = @core.EvaluatableGame::move_priority(game, mv)
-      if raw == k1 && p < 50000 {
-        p += 20000
-      } else if raw == k2 && p < 50000 {
-        p += 15000
+      let is_q = p < 50000
+      quiet_flags[i] = is_q
+      if is_q {
+        if raw == k1 {
+          p += 20000
+        } else if raw == k2 {
+          p += 15000
+        } else {
+          p += ctx.history_score(side, raw)
+        }
       }
       scores[i] = p
     }
   }
-  // Insertion sort descending by priority (fast for typical branching factor 20..60)
   for i in 1..<n {
     let mv = moves[i]
     let sc = scores[i]
+    let qf = quiet_flags[i]
     let mut j = i - 1
     while j >= 0 && scores[j] < sc {
       moves[j + 1] = moves[j]
       scores[j + 1] = scores[j]
+      quiet_flags[j + 1] = quiet_flags[j]
       j -= 1
     }
     moves[j + 1] = mv
     scores[j + 1] = sc
+    quiet_flags[j + 1] = qf
   }
-  moves
+  (moves, quiet_flags)
+}
+
+///|
+fn[G : @core.EvaluatableGame] order_moves(
+  game : G,
+  moves : Array[@core.Action],
+  tt_move : @core.Action,
+  ctx : SearchCtx,
+  ply : Int32,
+) -> Array[@core.Action] {
+  order_moves_with_quiet(game, moves, tt_move, ctx, ply).0
 }
 
 ///|
@@ -214,14 +288,16 @@ fn[G : @core.EvaluatableGame] quiescence(
   if ctx.check_budget() {
     return 0
   }
-  match
-    terminal_score(
-      @core.BoardGame::outcome(game),
-      @core.BoardGame::side_to_move(game),
-      ply,
-    ) {
-    Some(s) => return s
-    None => ()
+  if qply == 0 {
+    match
+      terminal_score(
+        @core.BoardGame::outcome(game),
+        @core.BoardGame::side_to_move(game),
+        ply,
+      ) {
+      Some(s) => return s
+      None => ()
+    }
   }
   let stand_pat = @core.EvaluatableGame::evaluate(game)
   let mut alpha = alpha_in
@@ -265,25 +341,25 @@ fn[G : @core.EvaluatableGame] negamax(
   ply : Int32,
   ctx : SearchCtx,
 ) -> Int32 {
-  ctx.nodes += 1
-  if ctx.check_budget() {
-    return 0
-  }
-  match
-    terminal_score(
-      @core.BoardGame::outcome(game),
-      @core.BoardGame::side_to_move(game),
-      ply,
-    ) {
-    Some(s) => return s
-    None => ()
-  }
   if depth <= 0 || ply >= MAX_PLY - 1 {
     if ctx.config.use_quiescence {
       return quiescence(game, alpha_in, beta_in, ply, 0, ctx)
     } else {
-      return @core.EvaluatableGame::evaluate(game)
+      ctx.nodes += 1
+      match
+        terminal_score(
+          @core.BoardGame::outcome(game),
+          @core.BoardGame::side_to_move(game),
+          ply,
+        ) {
+        Some(s) => return s
+        None => return @core.EvaluatableGame::evaluate(game)
+      }
     }
+  }
+  ctx.nodes += 1
+  if ctx.check_budget() {
+    return 0
   }
   let orig_alpha = alpha_in
   let mut alpha = alpha_in
@@ -313,15 +389,69 @@ fn[G : @core.EvaluatableGame] negamax(
   }
   let moves = @core.BoardGame::legal_moves(game)
   if moves.length() == 0 {
-    return 0
+    return match
+      terminal_score(
+        @core.BoardGame::outcome(game),
+        @core.BoardGame::side_to_move(game),
+        ply,
+      ) {
+      Some(s) => s
+      None => 0
+    }
   }
-  let ordered = order_moves(game, moves, tt_move, ctx, ply)
+  let (ordered, quiet_flags) = order_moves_with_quiet(
+    game, moves, tt_move, ctx, ply,
+  )
+  let side = @core.BoardGame::side_to_move(game)
+  let k1 = if ply >= 0 && ply < MAX_PLY {
+    ctx.killer1[ply]
+  } else {
+    @core.NO_ACTION_RAW
+  }
+  let k2 = if ply >= 0 && ply < MAX_PLY {
+    ctx.killer2[ply]
+  } else {
+    @core.NO_ACTION_RAW
+  }
   let mut best_score = -@core.INF_SCORE
   let mut best_move = ordered[0]
   for i in 0..<ordered.length() {
     let mv = ordered[i]
+    let is_q = quiet_flags[i]
     let child = @core.BoardGame::apply_move(game, mv)
-    let score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, ctx)
+    let mut score = 0
+    if i == 0 || !ctx.config.use_pvs {
+      score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, ctx)
+    } else {
+      let raw = mv.raw()
+      let can_lmr = ctx.config.use_lmr &&
+        depth >= 2 &&
+        i >= 3 &&
+        is_q &&
+        raw != k1 &&
+        raw != k2 &&
+        !@core.is_mate_score(alpha)
+      if can_lmr {
+        let reduction = if depth >= 4 && i >= 8 { 2 } else { 1 }
+        let red_depth = if depth - 1 - reduction < 0 {
+          0
+        } else {
+          depth - 1 - reduction
+        }
+        score = -negamax(child, red_depth, -(alpha + 1), -alpha, ply + 1, ctx)
+        if !ctx.aborted && score > alpha {
+          score = -negamax(child, depth - 1, -(alpha + 1), -alpha, ply + 1, ctx)
+          if !ctx.aborted && score > alpha && score < beta {
+            score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, ctx)
+          }
+        }
+      } else {
+        score = -negamax(child, depth - 1, -(alpha + 1), -alpha, ply + 1, ctx)
+        if !ctx.aborted && score > alpha && score < beta {
+          score = -negamax(child, depth - 1, -beta, -alpha, ply + 1, ctx)
+        }
+      }
+    }
     if ctx.aborted {
       return 0
     }
@@ -333,8 +463,9 @@ fn[G : @core.EvaluatableGame] negamax(
       alpha = score
     }
     if alpha >= beta {
-      if @core.EvaluatableGame::move_priority(game, mv) < 50000 {
+      if is_q {
         ctx.record_killer(ply, mv)
+        ctx.record_history(side, mv, depth)
       }
       break
     }
@@ -453,13 +584,107 @@ pub fn AlphaBetaEngine::probe_tt(
 }
 
 ///|
+fn[G : @core.EvaluatableGame] search_root_window(
+  game : G,
+  depth : Int32,
+  ordered_root : Array[@core.Action],
+  alpha_in : Int32,
+  beta_in : Int32,
+  ctx : SearchCtx,
+) -> (Array[(@core.Action, Int32)], Bool) {
+  let iter_scored : Array[(@core.Action, Int32)] = []
+  let mut alpha = alpha_in
+  let beta = beta_in
+  let mut iter_aborted = false
+  for i in 0..<ordered_root.length() {
+    if (ctx.stop_probe)() {
+      ctx.aborted = true
+      iter_aborted = true
+      break
+    }
+    let mv = ordered_root[i]
+    let child = @core.BoardGame::apply_move(game, mv)
+    let mut score = 0
+    if i == 0 || !ctx.config.use_pvs {
+      score = -negamax(child, depth - 1, -beta, -alpha, 1, ctx)
+    } else {
+      score = -negamax(child, depth - 1, -(alpha + 1), -alpha, 1, ctx)
+      if !ctx.aborted && score > alpha && score < beta {
+        score = -negamax(child, depth - 1, -beta, -alpha, 1, ctx)
+      }
+    }
+    if ctx.aborted {
+      iter_aborted = true
+      break
+    }
+    iter_scored.push((mv, score))
+    let mut j = iter_scored.length() - 1
+    while j > 0 && iter_scored[j - 1].1 < iter_scored[j].1 {
+      let tmp = iter_scored[j - 1]
+      iter_scored[j - 1] = iter_scored[j]
+      iter_scored[j] = tmp
+      j -= 1
+    }
+    if score > alpha {
+      alpha = score
+    }
+    if alpha >= beta {
+      break
+    }
+  }
+  (iter_scored, iter_aborted)
+}
+
+///|
 fn[G : @core.EvaluatableGame] run_depth_iteration(
   game : G,
   depth : Int32,
   ordered_root : Array[@core.Action],
   top_k : Int32,
+  prev_score : Int32,
+  has_prev : Bool,
   ctx : SearchCtx,
 ) -> (Array[(@core.Action, Int32)], Bool) {
+  if top_k == 1 {
+    if ctx.config.use_aspiration &&
+      has_prev &&
+      depth >= 4 &&
+      !@core.is_mate_score(prev_score) {
+      let mut delta = 60
+      let mut a = prev_score - delta
+      let mut b = prev_score + delta
+      while delta <= 400 {
+        let (scored, aborted) = search_root_window(
+          game, depth, ordered_root, a, b, ctx,
+        )
+        if aborted {
+          return (scored, true)
+        }
+        if scored.length() > 0 {
+          let best_sc = scored[0].1
+          if best_sc <= a {
+            delta *= 3
+            a = prev_score - delta
+          } else if best_sc >= b {
+            delta *= 3
+            b = prev_score + delta
+          } else {
+            return (scored, false)
+          }
+        } else {
+          break
+        }
+      }
+    }
+    return search_root_window(
+      game,
+      depth,
+      ordered_root,
+      -@core.INF_SCORE,
+      @core.INF_SCORE,
+      ctx,
+    )
+  }
   let iter_scored : Array[(@core.Action, Int32)] = []
   let mut iter_aborted = false
   for i in 0..<ordered_root.length() {
@@ -747,6 +972,8 @@ pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(
     depth,
     self.ordered_root,
     self.top_k,
+    self.last_best_score,
+    self.completed_depth >= 2,
     self.ctx,
   )
   if iter_aborted {
@@ -773,8 +1000,28 @@ pub fn[G : @core.EvaluatableGame] IncrementalSearch::step_depth(
         self.last_best_action,
       )
     }
-    for idx in 0..<iter_scored.length() {
-      self.ordered_root[idx] = iter_scored[idx].0
+    if self.top_k == 1 {
+      // Promote only the PV best move to index 0, keeping the rest of move ordering stable
+      let best_mv = iter_scored[0].0
+      let mut found_idx = -1
+      for idx in 0..<self.ordered_root.length() {
+        if self.ordered_root[idx] == best_mv {
+          found_idx = idx
+          break
+        }
+      }
+      if found_idx > 0 {
+        let mut k = found_idx
+        while k > 0 {
+          self.ordered_root[k] = self.ordered_root[k - 1]
+          k -= 1
+        }
+        self.ordered_root[0] = best_mv
+      }
+    } else {
+      for idx in 0..<iter_scored.length() {
+        self.ordered_root[idx] = iter_scored[idx].0
+      }
     }
     if self.mate_target > 0 {
       match @core.mate_in_moves(self.last_best_score) {

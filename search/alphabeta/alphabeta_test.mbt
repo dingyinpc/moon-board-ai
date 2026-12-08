@@ -235,3 +235,34 @@ test "AlphaBeta finds immediate winning move and blocks opponent mate" {
   )
   assert_eq(res2.best_action, Some(@core.Action::new(5)))
 }
+
+///|
+test "PVS + Aspiration + LMR + History matches exact outcome and prunes cleanly" {
+  let g = TicTacToe::new()
+  let plain = @alphabeta.search(
+    g,
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=9,
+      use_quiescence=false,
+      top_k=1,
+      use_pvs=false,
+      use_lmr=false,
+      use_aspiration=false,
+    ),
+  )
+  let pvs = @alphabeta.search(
+    g,
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=9,
+      use_quiescence=false,
+      top_k=1,
+      use_pvs=true,
+      use_lmr=true,
+      use_aspiration=true,
+    ),
+  )
+  // Optimal Tic-Tac-Toe is a draw (score 0) under both configurations
+  assert_eq(plain.score, 0)
+  assert_eq(pvs.score, 0)
+  assert_true(pvs.best_action is Some(_))
+}
