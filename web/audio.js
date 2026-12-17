@@ -9,6 +9,8 @@ class SoundEngine {
     this.bgmAudio = null;
     this.ambientNodes = null;
     this.hasBgmFile = false;
+    this._bgmPendingUnlock = false;
+    this._unlockHandler = null;
   }
 
   ensureContext() {
@@ -141,6 +143,36 @@ class SoundEngine {
     });
   }
 
+  _clearPendingUnlock() {
+    this._bgmPendingUnlock = false;
+    if (this._unlockHandler) {
+      window.removeEventListener("pointerdown", this._unlockHandler, true);
+      window.removeEventListener("keydown", this._unlockHandler, true);
+      this._unlockHandler = null;
+    }
+  }
+
+  _armAutoplayUnlock() {
+    if (this._unlockHandler) return;
+    this._bgmPendingUnlock = true;
+    this._unlockHandler = (e) => {
+      if (e?.target?.closest?.("#btn-bgm-toggle")) return;
+      if (!this.bgmEnabled) {
+        this._clearPendingUnlock();
+        return;
+      }
+      this._clearPendingUnlock();
+      this.ensureContext();
+      if (this.bgmAudio) {
+        this.bgmAudio.play().catch(() => {});
+      } else if (!this.ambientNodes) {
+        this._startAmbientSynth();
+      }
+    };
+    window.addEventListener("pointerdown", this._unlockHandler, true);
+    window.addEventListener("keydown", this._unlockHandler, true);
+  }
+
   async toggleBgm() {
     if (this.bgmEnabled) {
       this.stopBgm();
@@ -151,34 +183,50 @@ class SoundEngine {
 
   async startBgm() {
     this.ensureContext();
+    this._clearPendingUnlock();
     // Load bundled generated ambient BGM track first (zero 404 noise)
     const urls = ["./assets/bgm.m4a", "./assets/bgm.mp3", "./assets/bgm.wav"];
-    for (const url of urls) {
-      try {
-        const res = await fetch(url, { method: "HEAD" });
-        if (res.ok) {
-          if (!this.bgmAudio) {
+    if (!this.bgmAudio) {
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, { method: "HEAD" });
+          if (res.ok) {
             this.bgmAudio = new Audio(url);
             this.bgmAudio.loop = true;
             this.bgmAudio.volume = 0.28;
+            this.hasBgmFile = true;
+            break;
           }
-          await this.bgmAudio.play();
-          this.bgmEnabled = true;
-          this.hasBgmFile = true;
-          return true;
+        } catch (_) {
+          // try next
         }
-      } catch (_) {
-        // try next
       }
     }
-    // Gentle Web Audio ambient salon pentatonic pad fallback if no file yet
-    this._startAmbientSynth();
+
+    if (this.bgmAudio) {
+      this.bgmEnabled = true;
+      try {
+        await this.bgmAudio.play();
+      } catch (_) {
+        // Browser blocked autoplay before first gesture — resume seamlessly on first interaction
+        this._armAutoplayUnlock();
+      }
+      return true;
+    }
+
+    // Gentle Web Audio ambient salon pentatonic pad fallback if no audio file is present
     this.bgmEnabled = true;
+    if (this.ctx && this.ctx.state === "suspended") {
+      this._armAutoplayUnlock();
+    } else {
+      this._startAmbientSynth();
+    }
     return true;
   }
 
   stopBgm() {
     this.bgmEnabled = false;
+    this._clearPendingUnlock();
     if (this.bgmAudio) {
       this.bgmAudio.pause();
     }

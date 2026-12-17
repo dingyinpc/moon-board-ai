@@ -1,7 +1,7 @@
 // Interactive Visual Salon & Unified MoonBit + Zero-Touch Python Arena for dingyinpc/moon-board-ai
 // SVG pieces, boards, presets, rules & 8 native engines are all compiled directly from MoonBit (`web/engine.js`).
 
-import { soundEngine } from "./audio.js";
+import { soundEngine } from "./audio.js?v=20261217e";
 
 let engineMod = null;
 const renderChessPieceSvg = (code) => engineMod.render_chess_svg(code);
@@ -330,7 +330,7 @@ function showGameOverBanner(state) {
 // ==========================================
 
 function rebuildPlayerSelects(preserveSelection = true) {
-  const prevFirst = preserveSelection ? $("first-player").value : "human";
+  const prevFirst = preserveSelection ? $("first-player").value : "moon:master";
   const prevSecond = preserveSelection ? $("second-player").value : "moon:neon";
 
   const buildOptions = (sel) => {
@@ -371,8 +371,8 @@ function rebuildPlayerSelects(preserveSelection = true) {
   buildOptions($("second-player"));
 
   const hasOpt = (sel, val) => Array.from(sel.options).some((o) => o.value === val);
-  $("first-player").value = hasOpt($("first-player"), prevFirst) ? prevFirst : "human";
-  $("second-player").value = hasOpt($("second-player"), prevSecond) ? prevSecond : "moon:alphabeta";
+  $("first-player").value = hasOpt($("first-player"), prevFirst) ? prevFirst : "moon:master";
+  $("second-player").value = hasOpt($("second-player"), prevSecond) ? prevSecond : "moon:neon";
   renderMatchupBanner();
 }
 
@@ -1630,10 +1630,15 @@ async function init() {
     btn.onclick = () => startGame(btn.dataset.game, "");
   });
 
+  document.documentElement.dataset.theme = "salon";
+  $("theme-select").value = "salon";
   $("theme-select").onchange = (e) => {
     document.documentElement.dataset.theme = e.target.value;
   };
 
+  soundEngine.setSfxEnabled(true);
+  $("btn-sfx-toggle").textContent = "🔊 音效开";
+  $("btn-sfx-toggle").classList.add("active");
   $("btn-sfx-toggle").onclick = () => {
     const next = !soundEngine.sfxEnabled;
     soundEngine.setSfxEnabled(next);
@@ -1642,6 +1647,12 @@ async function init() {
     if (next) soundEngine.playSelect();
   };
 
+  $("btn-bgm-toggle").textContent = "🎵 BGM 开";
+  $("btn-bgm-toggle").classList.add("active");
+  soundEngine.startBgm().then((on) => {
+    $("btn-bgm-toggle").textContent = on ? "🎵 BGM 开" : "🎵 BGM 关";
+    $("btn-bgm-toggle").classList.toggle("active", on);
+  });
   $("btn-bgm-toggle").onclick = async () => {
     const on = await soundEngine.toggleBgm();
     $("btn-bgm-toggle").textContent = on ? "🎵 BGM 开" : "🎵 BGM 关";

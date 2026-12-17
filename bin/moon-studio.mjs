@@ -635,8 +635,42 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       return res.end("Not Found");
     }
+    const stat = fs.statSync(full);
     const ext = path.extname(full).toLowerCase();
-    res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+    const contentType = MIME[ext] || "application/octet-stream";
+    if (req.method === "HEAD") {
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Content-Length": stat.size,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+      });
+      return res.end();
+    }
+    const range = req.headers.range;
+    if (range && stat.size > 0) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (m) {
+        const start = m[1] ? Number.parseInt(m[1], 10) : 0;
+        const end = m[2] ? Math.min(Number.parseInt(m[2], 10), stat.size - 1) : stat.size - 1;
+        if (start <= end && start < stat.size) {
+          res.writeHead(206, {
+            "Content-Type": contentType,
+            "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+            "Content-Length": end - start + 1,
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "no-store",
+          });
+          return fs.createReadStream(full, { start, end }).pipe(res);
+        }
+      }
+    }
+    res.writeHead(200, {
+      "Content-Type": contentType,
+      "Content-Length": stat.size,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-store",
+    });
     fs.createReadStream(full).pipe(res);
   } catch (err) {
     sendJson(res, 400, { ok: false, error: String(err?.message || err) });
