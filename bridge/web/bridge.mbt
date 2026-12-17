@@ -162,6 +162,237 @@ let web_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
 )
 
 ///|
+/// Dedicated transposition tables so `Gemini 4 Neon` and `Gemini 4 Hydrogen`
+/// never share search cache when playing head-to-head.
+let neon_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
+  @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=4,
+      max_nodes=350000,
+      tt_size_pow2=16,
+      top_k=3,
+    ),
+  ),
+)
+
+///|
+let hydrogen_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
+  @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=2,
+      max_nodes=60000,
+      tt_size_pow2=15,
+      top_k=4,
+    ),
+  ),
+)
+
+///|
+/// Neutral referee engine dedicated strictly to live win-rate bar calibration
+/// so the eval bar never ping-pongs when asymmetric engines (e.g. Neon d=4 vs Hydrogen d=2,
+/// MCTS, opening books, or Python bots) alternate turns.
+let eval_ref_ab : Ref[@alphabeta.AlphaBetaEngine] = Ref(
+  @alphabeta.AlphaBetaEngine::new(
+    config=@alphabeta.AlphaBetaConfig::new(
+      max_depth=3,
+      max_nodes=35000,
+      use_quiescence=true,
+      max_qdepth=5,
+      tt_size_pow2=15,
+      top_k=1,
+    ),
+  ),
+)
+
+///|
+/// Calibrated logistic win probability for `First` side in `[1, 99]` using game-specific
+/// evaluation scales (Chess: Lichess/Stockfish WDL `k=0.00368208`; Xiangqi: `1/380`; Gomoku: `1/1400`).
+fn logistic_win_pct(first_score : Int32, scale_k : Double) -> Int32 {
+  let z = first_score.to_double() * scale_k
+  let clamped_z = if z > 10.0 { 10.0 } else if z < -10.0 { -10.0 } else { z }
+  let prob = 100.0 / (1.0 + @math.exp(-clamped_z))
+  let pct = (prob + 0.5).to_int()
+  if pct < 1 {
+    1
+  } else if pct > 99 {
+    99
+  } else {
+    pct
+  }
+}
+
+///|
+fn is_reverse_move_notation(a : String, b : String) -> Bool {
+  a.length() >= 4 &&
+  b.length() >= 4 &&
+  a[0] == b[2] &&
+  a[1] == b[3] &&
+  a[2] == b[0] &&
+  a[3] == b[1]
+}
+
+///|
+/// Heavy anti-repetition & anti-shuffling penalty (in centipawns) for Web Arena play.
+/// Strongly discourages repeating prior board hashes, immediate draw outcomes,
+/// 2-ply ping-pong backtracking (`g1f3 -> f3g1`), and sterile repeated piece shuffles.
+fn[G : @core.BoardGame] move_repetition_penalty(
+  sess : @sdk.GameSession[G],
+  act : @core.Action,
+  notation : String,
+) -> Int32 {
+  let child = @core.BoardGame::apply_move(sess.current(), act)
+  let mut penalty : Int32 = 0
+  if @core.BoardGame::outcome(child) is Draw {
+    penalty += 950
+  }
+  let target_hash = @core.BoardGame::position_hash(child)
+  let mut hash_hits : Int32 = 0
+  for st in sess.states {
+    if @core.BoardGame::position_hash(st) == target_hash {
+      hash_hits += 1
+    }
+  }
+  if hash_hits >= 2 {
+    penalty += 900
+  } else if hash_hits == 1 {
+    penalty += 480
+  }
+  let hist = sess.history()
+  let hlen = hist.length()
+  if hlen >= 2 {
+    if is_reverse_move_notation(notation, hist[hlen - 2].notation) {
+      penalty += 320
+    }
+  }
+  if hlen >= 4 {
+    if hist[hlen - 4].notation == notation {
+      penalty += 380
+    }
+  }
+  let mut step = 2
+  while step <= 12 && hlen >= step {
+    if hist[hlen - step].notation == notation {
+      penalty += 180
+    }
+    step += 2
+  }
+  penalty
+}
+
+///|
+fn[G : @core.BoardGame] rebuild_result_for_choice(
+  game : G,
+  res : @core.SearchResult,
+  chosen : @core.ScoredMove,
+) -> @core.SearchResult {
+  let pv_actions = if chosen.pv.length() > 0 {
+    chosen.pv
+  } else {
+    [chosen.action]
+  }
+  let pv_notations : Array[String] = []
+  let mut cur = game
+  for act in pv_actions {
+    pv_notations.push(@core.BoardGame::format_move(cur, act))
+    cur = @core.BoardGame::apply_move(cur, act)
+  }
+  {
+    best_action: Some(chosen.action),
+    best_notation: chosen.notation,
+    score: chosen.score,
+    pv: pv_actions,
+    pv_notations,
+    top_moves: res.top_moves,
+    stats: res.stats,
+  }
+}
+
+///|
+/// Two-stage heavy anti-repetition search for Web Arena AI vs AI and Human vs AI play:
+/// 1) Reranks Top-K candidates with heavy penalties on state repeats, draws & ping-pong shuffles
+///    (while preserving forced checkmates `score >= 8000` untouched).
+/// 2) If even the best Top-K move still repeats/shuffles and we are not getting crushed,
+///    runs a targeted `root_moves_filter` search strictly over constructive non-repeating moves.
+fn[G : @core.EvaluatableGame] search_with_heavy_anti_rep(
+  sess : @sdk.GameSession[G],
+  eng : @alphabeta.AlphaBetaEngine,
+  margin_cp : Int32,
+  apply_move : Bool,
+) -> (@core.SearchResult, Bool) {
+  let cur = sess.current()
+  let raw = eng.search(cur)
+  if !apply_move || raw.top_moves.length() == 0 {
+    return (raw, false)
+  }
+  let top0_score = raw.top_moves[0].score
+  if top0_score >= 8000 {
+    return (raw, false)
+  }
+  let mut best_idx = 0
+  let mut best_adj : Int32 = -2000000000
+  let mut best_pen : Int32 = 0
+  let adjusted : Array[(Int32, Int32, Int32)] = []
+  for i in 0..<raw.top_moves.length() {
+    let m = raw.top_moves[i]
+    let pen = if m.score >= 8000 {
+      0
+    } else {
+      move_repetition_penalty(sess, m.action, m.notation)
+    }
+    let adj = m.score - pen
+    adjusted.push((i, adj, pen))
+    if adj > best_adj {
+      best_adj = adj
+      best_idx = i
+      best_pen = pen
+    }
+  }
+  // Stage 2: if all Top-K moves want to repeat/backtrack and we are not losing decisively,
+  // explicitly search constructive non-repeating root moves to break the deadlock!
+  if best_pen > 0 && top0_score > -400 {
+    let legal = @core.BoardGame::legal_moves(cur)
+    let constructive : Array[@core.Action] = []
+    for act in legal {
+      let mv_str = @core.BoardGame::format_move(cur, act)
+      if move_repetition_penalty(sess, act, mv_str) == 0 {
+        constructive.push(act)
+      }
+    }
+    if constructive.length() > 0 && constructive.length() < legal.length() {
+      let c_res = eng.search_interruptible(
+        cur,
+        fn() { false },
+        root_moves_filter=Some(constructive),
+      )
+      if c_res.best_action is Some(_) &&
+        c_res.score > -7000 &&
+        c_res.score >= top0_score - 350 {
+        return (c_res, true)
+      }
+    }
+  }
+  // Apply optional near-equal variety only among equally clean (non-penalized) moves
+  if variety_seed.val != 0UL && margin_cp > 0 && best_adj > -8000 {
+    let near : Array[Int32] = []
+    for item in adjusted {
+      if best_adj - item.1 <= margin_cp && item.2 == best_pen {
+        near.push(item.0)
+      }
+    }
+    if near.length() > 1 {
+      let pick = (variety_rng.val.next_u64() % near.length().to_uint64()).to_int()
+      best_idx = near[pick]
+    }
+  }
+  let chosen = raw.top_moves[best_idx]
+  if best_idx == 0 {
+    (raw, false)
+  } else {
+    (rebuild_result_for_choice(cur, raw, chosen), best_pen == 0)
+  }
+}
+
+///|
 fn json_escape(s : String) -> String {
   let buf = StringBuilder()
   for ch in s {
@@ -387,6 +618,9 @@ pub fn create_game(kind : String, fen : String) -> String {
   let k = kind.trim().to_owned().to_lower()
   let clean_fen = fen.trim().to_owned()
   web_ab.val.clear_tt()
+  neon_ab.val.clear_tt()
+  hydrogen_ab.val.clear_tt()
+  eval_ref_ab.val.clear_tt()
   active_from_custom_fen.val = clean_fen.length() > 0
   if k == "chess" {
     if clean_fen.length() > 0 {
@@ -589,33 +823,61 @@ pub fn compute_ai(
         }
       }
       if is_flagship || name == "alphabeta" {
-        let search_k = if apply_move && variety_seed.val != 0UL && k < 3 {
-          3
+        let base_eng = if name == "neon" {
+          neon_ab.val
+        } else if name == "hydrogen" {
+          hydrogen_ab.val
         } else {
-          k
+          web_ab.val
         }
-        let eng = web_ab.val.with_config(
+        let ch_depth = if name == "neon" {
+          let d = flagship_depth + 1
+          if d < 3 {
+            3
+          } else if d > 4 {
+            4
+          } else {
+            d
+          }
+        } else if name == "hydrogen" {
+          let d = flagship_depth - 1
+          if d < 2 {
+            2
+          } else if d > 3 {
+            3
+          } else {
+            d
+          }
+        } else {
+          flagship_depth
+        }
+        let ch_nodes = if name == "neon" {
+          380000
+        } else if name == "hydrogen" {
+          65000
+        } else {
+          280000
+        }
+        let search_k = if apply_move { if k < 4 { 4 } else { k } } else { k }
+        let eng = base_eng.with_config(
           @alphabeta.AlphaBetaConfig::new(
-            max_depth=flagship_depth,
-            max_nodes=350000,
+            max_depth=ch_depth,
+            max_nodes=ch_nodes,
             use_quiescence=true,
-            max_qdepth=6,
+            max_qdepth=if name == "hydrogen" { 4 } else { 6 },
             tt_size_pow2=16,
             top_k=search_k,
           ),
         )
         let margin = if name == "hydrogen" {
-          22
+          35
         } else if name == "neon" {
-          15
+          0
         } else {
           10
         }
-        let r = apply_near_equal_variety(
-          sess.current(),
-          eng.search(sess.current()),
-          margin,
-          apply_move,
+        let (r, broke_rep) = search_with_heavy_anti_rep(
+          sess, eng, margin, apply_move,
         )
         if apply_move {
           match r.best_action {
@@ -623,12 +885,15 @@ pub fn compute_ai(
             None => ()
           }
         }
+        let rep_tag = if broke_rep { " · 强力破和" } else { "" }
         (
           r,
-          if is_flagship {
-            "MoonBit \{name} PVS+LMR"
+          if name == "neon" {
+            "Gemini 4 Neon 旗舰 d=\{ch_depth}\{rep_tag}"
+          } else if name == "hydrogen" {
+            "Gemini 4 Hydrogen 速攻 d=\{ch_depth}\{rep_tag}"
           } else {
-            "MoonBit Alpha-Beta PVS+LMR"
+            "MoonBit Alpha-Beta PVS+LMR\{rep_tag}"
           },
         )
       } else if apply_move {
@@ -668,34 +933,63 @@ pub fn compute_ai(
         }
       }
       if is_flagship || name == "alphabeta" {
-        let xq_d = if flagship_depth > 4 { 4 } else { flagship_depth }
-        let search_k = if apply_move && variety_seed.val != 0UL && k < 3 {
-          3
+        let base_eng = if name == "neon" {
+          neon_ab.val
+        } else if name == "hydrogen" {
+          hydrogen_ab.val
         } else {
-          k
+          web_ab.val
         }
-        let eng = web_ab.val.with_config(
+        let xq_d = if name == "neon" {
+          let d = flagship_depth + 1
+          if d < 3 {
+            3
+          } else if d > 4 {
+            4
+          } else {
+            d
+          }
+        } else if name == "hydrogen" {
+          let d = flagship_depth - 1
+          if d < 2 {
+            2
+          } else if d > 3 {
+            3
+          } else {
+            d
+          }
+        } else if flagship_depth > 4 {
+          4
+        } else {
+          flagship_depth
+        }
+        let xq_nodes = if name == "neon" {
+          150000
+        } else if name == "hydrogen" {
+          50000
+        } else {
+          140000
+        }
+        let search_k = if apply_move { if k < 4 { 4 } else { k } } else { k }
+        let eng = base_eng.with_config(
           @alphabeta.AlphaBetaConfig::new(
             max_depth=xq_d,
-            max_nodes=300000,
+            max_nodes=xq_nodes,
             use_quiescence=true,
-            max_qdepth=6,
+            max_qdepth=if name == "hydrogen" { 4 } else { 6 },
             tt_size_pow2=16,
             top_k=search_k,
           ),
         )
         let margin = if name == "hydrogen" {
-          20
+          35
         } else if name == "neon" {
-          14
+          0
         } else {
           10
         }
-        let r = apply_near_equal_variety(
-          sess.current(),
-          eng.search(sess.current()),
-          margin,
-          apply_move,
+        let (r, broke_rep) = search_with_heavy_anti_rep(
+          sess, eng, margin, apply_move,
         )
         if apply_move {
           match r.best_action {
@@ -703,12 +997,15 @@ pub fn compute_ai(
             None => ()
           }
         }
+        let rep_tag = if broke_rep { " · 强力破和" } else { "" }
         (
           r,
-          if is_flagship {
-            "MoonBit \{name} 象棋 PVS+LMR"
+          if name == "neon" {
+            "Gemini 4 Neon 象棋旗舰 d=\{xq_d}\{rep_tag}"
+          } else if name == "hydrogen" {
+            "Gemini 4 Hydrogen 象棋速攻 d=\{xq_d}\{rep_tag}"
           } else {
-            "MoonBit Alpha-Beta PVS+LMR"
+            "MoonBit Alpha-Beta PVS+LMR\{rep_tag}"
           },
         )
       } else if apply_move {
@@ -728,7 +1025,13 @@ pub fn compute_ai(
           _ => false
         })
       if use_vcf {
-        let vcf_d = if name == "hydrogen" { 12 } else { 10 }
+        let vcf_d = if name == "neon" {
+          12
+        } else if name == "hydrogen" {
+          4
+        } else {
+          10
+        }
         match cur.find_tactical_move(vcf_depth=vcf_d) {
           Some((act, sc, reason)) => {
             let notation = cur.format_move(act)
@@ -758,30 +1061,66 @@ pub fn compute_ai(
         }
       }
       if is_flagship || name == "alphabeta" {
-        let gm_d = if flagship_depth > 3 { 3 } else { flagship_depth }
+        let base_eng = if name == "neon" {
+          neon_ab.val
+        } else if name == "hydrogen" {
+          hydrogen_ab.val
+        } else {
+          web_ab.val
+        }
+        let gm_d = if name == "neon" {
+          3
+        } else if name == "hydrogen" {
+          2
+        } else if flagship_depth > 3 {
+          3
+        } else {
+          flagship_depth
+        }
         let search_k = if apply_move && variety_seed.val != 0UL && k < 3 {
           3
         } else {
           k
         }
-        let eng = web_ab.val.with_config(
+        let eng = base_eng.with_config(
           @alphabeta.AlphaBetaConfig::new(
             max_depth=gm_d,
-            max_nodes=200000,
+            max_nodes=if name == "hydrogen" { 45000 } else { 200000 },
             use_quiescence=true,
             max_qdepth=4,
             tt_size_pow2=16,
             top_k=search_k,
           ),
         )
-        let r = apply_near_equal_variety(cur, eng.search(cur), 15, apply_move)
+        let margin = if name == "hydrogen" {
+          30
+        } else if name == "neon" {
+          0
+        } else {
+          12
+        }
+        let r = apply_near_equal_variety(
+          cur,
+          eng.search(cur),
+          margin,
+          apply_move,
+        )
         if apply_move {
           match r.best_action {
             Some(act) => ignore(sess.play_action(act))
             None => ()
           }
         }
-        (r, if is_flagship { "MoonBit \{name} 五子棋 PVS" } else { "" })
+        (
+          r,
+          if name == "neon" {
+            "Gemini 4 Neon 五子棋旗舰 d=\{gm_d}"
+          } else if name == "hydrogen" {
+            "Gemini 4 Hydrogen 五子棋速攻 d=\{gm_d}"
+          } else {
+            ""
+          },
+        )
       } else if apply_move {
         match sess.ai_move(engine) {
           Ok((_, r)) => (r, "")
@@ -793,6 +1132,151 @@ pub fn compute_ai(
     }
   }
   serialize_search_response(res, note~)
+}
+
+///|
+/// Returns a neutral, game-calibrated win-rate evaluation JSON for the current position
+/// from `First` side's perspective (White / Red / Black), eliminating eval-bar ping-pong
+/// across opening books, asymmetric AI depths, MCTS, and external Python scripts.
+#export_name("evaluate_position")
+pub fn evaluate_position() -> String {
+  let (outcome, turn, is_start_zero) : (@core.GameOutcome, @core.Side, Bool) = match
+    active.val {
+    Chess(sess) =>
+      (
+        sess.outcome(),
+        sess.side_to_move(),
+        !active_from_custom_fen.val && sess.ply_count() == 0,
+      )
+    Xiangqi(sess) =>
+      (
+        sess.outcome(),
+        sess.side_to_move(),
+        !active_from_custom_fen.val && sess.ply_count() == 0,
+      )
+    Gomoku(sess) => (sess.outcome(), sess.side_to_move(), sess.ply_count() == 0)
+  }
+  match outcome {
+    Win(First) =>
+      return "{\"first_score\":10000,\"first_win_pct\":100,\"badge\":\"胜\",\"mate_in\":null,\"depth\":0}"
+    Win(Second) =>
+      return "{\"first_score\":-10000,\"first_win_pct\":0,\"badge\":\"胜\",\"mate_in\":null,\"depth\":0}"
+    Draw =>
+      return "{\"first_score\":0,\"first_win_pct\":50,\"badge\":\"和\",\"mate_in\":null,\"depth\":0}"
+    Ongoing => ()
+  }
+  if is_start_zero {
+    // Standard symmetric initial position: neutral 50/50 (avoids noisy depth-1 tempo bias)
+    return "{\"first_score\":0,\"first_win_pct\":50,\"badge\":\"0\",\"mate_in\":null,\"depth\":0}"
+  }
+  let (side_score, mate_opt, completed_d, scale_k, forced_tag) : (
+    Int32,
+    Int32?,
+    Int32,
+    Double,
+    String,
+  ) = match active.val {
+    Chess(sess) => {
+      let eng = eval_ref_ab.val.with_config(
+        @alphabeta.AlphaBetaConfig::new(
+          max_depth=3,
+          max_nodes=35000,
+          use_quiescence=true,
+          max_qdepth=5,
+          tt_size_pow2=15,
+          top_k=1,
+        ),
+      )
+      let r = eng.search(sess.current())
+      (
+        r.score,
+        @core.mate_in_moves(r.score),
+        r.stats.completed_depth,
+        0.00368208,
+        "",
+      )
+    }
+    Xiangqi(sess) => {
+      let eng = eval_ref_ab.val.with_config(
+        @alphabeta.AlphaBetaConfig::new(
+          max_depth=3,
+          max_nodes=30000,
+          use_quiescence=true,
+          max_qdepth=5,
+          tt_size_pow2=15,
+          top_k=1,
+        ),
+      )
+      let r = eng.search(sess.current())
+      (
+        r.score,
+        @core.mate_in_moves(r.score),
+        r.stats.completed_depth,
+        0.00263158,
+        "",
+      )
+    }
+    Gomoku(sess) => {
+      let cur = sess.current()
+      match cur.find_tactical_move(vcf_depth=8) {
+        Some((_, sc, _)) if sc >= 15000 => (sc, None, 1, 0.00071429, "VCF")
+        _ => {
+          let eng = eval_ref_ab.val.with_config(
+            @alphabeta.AlphaBetaConfig::new(
+              max_depth=2,
+              max_nodes=25000,
+              use_quiescence=true,
+              max_qdepth=3,
+              tt_size_pow2=15,
+              top_k=1,
+            ),
+          )
+          let r = eng.search(cur)
+          let tag = if r.score >= 15000 || r.score <= -15000 {
+            "绝杀"
+          } else {
+            ""
+          }
+          (
+            r.score,
+            @core.mate_in_moves(r.score),
+            r.stats.completed_depth,
+            0.00071429,
+            tag,
+          )
+        }
+      }
+    }
+  }
+  let first_score = match turn {
+    First => side_score
+    Second => -side_score
+  }
+  let (first_pct, badge, mate_json) : (Int32, String, String) = match mate_opt {
+    Some(m) => {
+      let first_wins = match turn {
+        First => m > 0
+        Second => m < 0
+      }
+      let abs_m = if m < 0 { -m } else { m }
+      let signed_m = if first_wins { abs_m } else { -abs_m }
+      (if first_wins { 99 } else { 1 }, "M\{abs_m}", "\{signed_m}")
+    }
+    None =>
+      if forced_tag.length() > 0 {
+        let first_wins = first_score >= 0
+        (if first_wins { 99 } else { 1 }, forced_tag, "null")
+      } else {
+        let pct = logistic_win_pct(first_score, scale_k)
+        let b = if first_score > 0 {
+          "+\{first_score}"
+        } else {
+          "\{first_score}"
+        }
+        (pct, b, "null")
+      }
+  }
+  "{\"first_score\":\{first_score},\"first_win_pct\":\{first_pct},\"badge\":\"\{json_escape(badge)}\",\"mate_in\":\{mate_json},\"depth\":\{completed_d}}"
 }
 
 ///|

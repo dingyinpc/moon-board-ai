@@ -6,6 +6,8 @@ pub fn compute_ai(String, Int32, Int32, Bool) -> String
 
 pub fn create_game(String, String) -> String
 
+pub fn evaluate_position() -> String
+
 pub fn get_presets(String) -> String
 
 pub fn get_state() -> String

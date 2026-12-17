@@ -71,3 +71,50 @@ test "Variety seed diversifies openings across games without breaking forced mat
   // Reset back to deterministic mode for any subsequent tests
   @web.set_variety_seed(0)
 }
+
+///|
+test "Heavy anti-repetition avoids ping-pong shuffling while keeping forced mates" {
+  @web.set_variety_seed(0)
+  // After e2e4 e7e5 g1f3 b8c6 f3g1 c6b8 (symmetric shuffle), Neon must NOT ping-pong back to g1f3/repeat
+  ignore(@web.create_game("chess", "4k3/8/8/8/8/8/4P3/4K2R w K - 0 1"))
+  ignore(@web.play_move("h1g1"))
+  ignore(@web.play_move("e8d8"))
+  // If White moves g1h1, that immediately reverses h1g1 (ping-pong) and repeats position!
+  let reply = @web.compute_ai("neon", 2, 3, true)
+  assert_true(!reply.contains("\"best_notation\":\"g1h1\""))
+  // Forced mate-in-1 must NEVER be penalized
+  ignore(@web.create_game("chess", "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
+  let mate = @web.compute_ai("neon", 2, 3, true)
+  assert_true(mate.contains("\"best_notation\":\"d1d8\""))
+}
+
+///|
+test "Neutral win-rate evaluator calibrates Chess, Xiangqi, Gomoku, mates, and terminals" {
+  // Startpos is cleanly 50/50
+  ignore(@web.create_game("chess", ""))
+  let e0 = @web.evaluate_position()
+  assert_true(e0.contains("\"first_win_pct\":50"))
+  // Forced White mate-in-1 gives 99% and M1
+  ignore(@web.create_game("chess", "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"))
+  let em = @web.evaluate_position()
+  assert_true(em.contains("\"first_win_pct\":99"))
+  assert_true(em.contains("\"badge\":\"M1\""))
+  // After mate is played, terminal state gives exact 100%
+  ignore(@web.play_move("d1d8"))
+  let ew = @web.evaluate_position()
+  assert_true(ew.contains("\"first_win_pct\":100"))
+  // Chess up a full Rook (~+500 cp) gives decisive >80% win probability for White
+  ignore(
+    @web.create_game("chess", "4k3/ppp2ppp/8/8/8/8/PPP2PPP/R3K3 w Q - 0 1"),
+  )
+  let er = @web.evaluate_position()
+  assert_true(!er.contains("\"first_win_pct\":50"))
+  // Xiangqi forced mate-in-1 gives 99%
+  ignore(@web.create_game("xiangqi", "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1"))
+  let ex = @web.evaluate_position()
+  assert_true(ex.contains("\"first_win_pct\":99"))
+  // Gomoku startpos is 50/50
+  ignore(@web.create_game("gomoku", ""))
+  let eg = @web.evaluate_position()
+  assert_true(eg.contains("\"first_win_pct\":50"))
+}

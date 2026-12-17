@@ -10,7 +10,7 @@ const renderGomokuStoneSvg = (code, isLast = false) => engineMod.render_gomoku_s
 
 async function loadEngine() {
   const candidates = [
-    "./engine.js?v=20261208e",
+    "./engine.js?v=20261217b",
     "../_build/js/release/build/bridge/web/web.js",
   ];
   for (const path of candidates) {
@@ -253,8 +253,14 @@ function updateEvalBar(score, mateIn, turn) {
     badge = `M${Math.abs(mateIn)}`;
   } else {
     const firstScore = turn === "First" ? score : -score;
-    const x = firstScore / 450;
-    firstPct = Math.round(50 + 47 * (x / (1 + Math.abs(x))));
+    const scaleK =
+      currentGameKind === "xiangqi"
+        ? 0.00263158
+        : currentGameKind === "gomoku"
+          ? 0.00071429
+          : 0.00368208;
+    const z = Math.max(-10, Math.min(10, firstScore * scaleK));
+    firstPct = Math.max(1, Math.min(99, Math.round(100 / (1 + Math.exp(-z)))));
     badge = firstScore > 0 ? `+${firstScore}` : `${firstScore}`;
   }
   setEvalBarWinRate(firstPct, badge);
@@ -262,17 +268,19 @@ function updateEvalBar(score, mateIn, turn) {
 
 function refreshLiveWinRate() {
   if (!engineMod || !currentState) return;
+  if (typeof engineMod.evaluate_position === "function") {
+    try {
+      const ev = JSON.parse(engineMod.evaluate_position());
+      if (ev && typeof ev.first_win_pct === "number") {
+        setEvalBarWinRate(ev.first_win_pct, ev.badge || "0");
+        return;
+      }
+    } catch (_) {
+      // fall through
+    }
+  }
   if (currentState.outcome !== "Ongoing") {
     updateEvalBar(0, null, currentState.turn);
-    return;
-  }
-  try {
-    const probe = JSON.parse(engineMod.compute_ai("alphabeta", 1, 1, false));
-    if (probe && !probe.error) {
-      updateEvalBar(probe.score, probe.mate_in, currentState.turn);
-    }
-  } catch (_) {
-    // keep current bar
   }
 }
 
@@ -332,7 +340,7 @@ function rebuildPlayerSelects(preserveSelection = true) {
     grpHuman.label = "人类操作";
     const optHuman = document.createElement("option");
     optHuman.value = "human";
-    optHuman.textContent = "👤 人类玩家（鼠标点击落子）";
+    optHuman.textContent = "👤 人类玩家";
     grpHuman.appendChild(optHuman);
     sel.appendChild(grpHuman);
 
@@ -547,8 +555,11 @@ async function probeStudioBackend() {
     builtinBots = data.builtin_bots || [];
     importedBots = data.imported_bots || [];
     statusEl.textContent = studioOnline
-      ? `● MoonBit 主驱 · Python ${data.python_version} 拖入就绪`
-      : "● 纯 MoonBit 零 Python 驱动";
+      ? `● MoonBit · Py ${data.python_version} 就绪`
+      : "● 纯 MoonBit 零 Python";
+    statusEl.title = studioOnline
+      ? `MoonBit 原生主驱，本机 Python ${data.python_version} 拖入沙盒已就绪`
+      : "纯 MoonBit 原生驱动，零 Python 即可畅玩全部 8 个引擎";
     statusEl.className = "studio-status connected";
     startStudioLifecycle();
   } catch (_) {
@@ -1001,6 +1012,10 @@ function renderBoard(justLandedSq = null, hiddenSquares = new Set()) {
   const container = $("board-container");
   container.innerHTML = "";
   if (!currentState) return;
+  const frame = $("board-frame");
+  if (frame) {
+    frame.classList.toggle("game-xiangqi", currentState.game === "xiangqi");
+  }
 
   if (currentState.game === "chess") {
     renderChessBoard(container, justLandedSq, hiddenSquares);
@@ -1345,7 +1360,6 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
   $("m-time").textContent = `${elapsed} ms`;
   $("pv-label").textContent = "主变路径 (PV)：";
   $("pv-line").textContent = (data.pv || []).join(" ") || "—";
-  updateEvalBar(data.score, data.mate_in, prevState.turn);
 
   renderTopMovesList(data.top_moves || [], applyMove);
 
@@ -1361,7 +1375,9 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
       ]
     );
     await transitionWithAnimation(prevState, data.state, data.best_notation);
-    if (gameGeneration === myGen && !bothSidesAi()) {
+    if (gameGeneration !== myGen) return false;
+    refreshLiveWinRate();
+    if (!bothSidesAi()) {
       maybeTriggerNextTurn();
     }
     return true;
@@ -1369,6 +1385,7 @@ async function runMoonBitMove(engineName, engineLabel, applyMove) {
     hintMoves = data.top_moves || [];
     soundEngine.playSelect();
     renderBoard();
+    refreshLiveWinRate();
     return true;
   }
 }
@@ -1453,9 +1470,6 @@ async function runPythonMove(bot) {
   $("m-time").textContent = `${data.time_ms} ms`;
   $("pv-label").textContent = "脚本思考说明：";
   $("pv-line").textContent = data.thought || `${botTitle} 返回走法 ${move}`;
-  if (data.score != null) {
-    updateEvalBar(data.score, null, prevState.turn);
-  }
 
   selectedSquare = null;
   hintMoves = [];
@@ -1464,9 +1478,7 @@ async function runPythonMove(bot) {
 
   await transitionWithAnimation(prevState, applied, move);
   if (gameGeneration !== myGen) return false;
-  if (data.score == null || applied.outcome !== "Ongoing") {
-    refreshLiveWinRate();
-  }
+  refreshLiveWinRate();
   if (!bothSidesAi()) {
     maybeTriggerNextTurn();
   }
@@ -1638,7 +1650,7 @@ async function init() {
 
   $("step-delay").oninput = () => {
     const sec = (getStepDelayMs() / 1000).toFixed(2);
-    $("step-delay-label").textContent = `${sec} s / 步`;
+    $("step-delay-label").textContent = `${sec} s`;
   };
 
   $("btn-auto-toggle").onclick = () => {
@@ -1709,7 +1721,6 @@ async function init() {
 
   $("btn-load-fen").onclick = () => {
     startGame(currentGameKind, $("fen-input").value);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
   $("btn-copy-fen").onclick = async () => {
     if (currentState?.fen) {
@@ -1717,7 +1728,9 @@ async function init() {
       showToast("已复制当前 FEN 到剪贴板");
     }
   };
-  $("btn-scroll-top").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  if ($("btn-scroll-top")) {
+    $("btn-scroll-top").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   $("btn-clear-log").onclick = clearBotLog;
   $("btn-download-template").onclick = downloadTemplatePy;
   $("btn-close-code-modal").onclick = () => { $("code-modal").hidden = true; };
@@ -1772,8 +1785,21 @@ async function init() {
       $("engine-param").value = "3";
     }
     renderStatus();
-    showToast("已就绪：🌙 Gemini 4 Neon vs 🌙 Gemini 4 Hydrogen，点击「▶ 开始自动对弈」步进观战！");
+    showToast("已就绪：🌙 Gemini 4 Neon（深度旗舰）vs 🌙 Gemini 4 Hydrogen（轻快速攻），点击「▶ 开始自动对弈」！");
   };
+
+  if ($("qm-neon-mcts")) {
+    $("qm-neon-mcts").onclick = () => {
+      stopAutoPlay();
+      $("first-player").value = "moon:neon";
+      $("second-player").value = "moon:mcts";
+      if ((parseInt($("engine-param").value, 10) || 3) > 6) {
+        $("engine-param").value = "3";
+      }
+      renderStatus();
+      showToast("已就绪：⚔️ Gemini 4 Neon（PVS+LMR）vs MoonBit MCTS（蒙特卡洛树搜索），点击「▶ 开始自动对弈」！");
+    };
+  }
 
   $("qm-free").onclick = () => {
     stopAutoPlay();

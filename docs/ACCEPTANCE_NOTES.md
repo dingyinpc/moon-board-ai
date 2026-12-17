@@ -17,7 +17,7 @@
 | 1 | **MoonBit 为主要实现语言** | GitHub Linguist 统计 MoonBit 占 **65.6%**（344 KB，46 个 `.mbt` 文件，约 12.3k 行含单测），Python 仅占 **0.7%**（3.6 KB 速度基准脚本） |
 | 2 | **公开仓库 + OSI 许可证 + 合规边界** | 公开仓库 MIT 协议（[LICENSE](../LICENSE)），[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 与 [docs/SCOPE.md](SCOPE.md) 明确 0 行上游源码拷贝，外部包 `L76148/moonchess@0.1.1` / `wbgxiaosu/xiangqi@0.2.3` 均为 Apache-2.0 |
 | 3 | **清晰文档与可运行示例** | [README.md](../README.md)、[README.mbt.md](../README.mbt.md)（包页首屏 + 4 段文档测试）、一键入口 `start.cmd`、终端 `bin/moon-play.mjs` 与 9 项 `moon run cmd/cli` 示例 |
-| 4 | **自动化测试与 CI** | 三端 `wasm-gc / wasm / js` 全量 **59/59 测试**零警告通过（[ci.yml](../.github/workflows/ci.yml)），外加真实子进程 UCI/UCCI/对局冒烟测试 |
+| 4 | **自动化测试与 CI** | 三端 `wasm-gc / wasm / js` 全量 **61/61 测试**零警告通过（[ci.yml](../.github/workflows/ci.yml)），外加真实子进程 UCI/UCCI/对局冒烟测试 |
 | 5 | **AI 使用可解释性** | [docs/AI_USAGE.md](AI_USAGE.md) 透明披露协作工具、维护者主导决策、验证闭环与媒体素材来源 |
 | 6 | **mooncakes.io 发布** | 发布 `dingyinpc/moon-board-ai@0.1.0` 并在空项目执行 `moon add dingyinpc/moon-board-ai@0.1.0` 验证可正常拉取编译 |
 

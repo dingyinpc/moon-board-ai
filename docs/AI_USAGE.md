@@ -29,6 +29,6 @@
 所有代码与文档变更均经过可复现的自动化门禁，而非盲目信任生成结果：
 
 - **三端静态检查与零警告门禁**：`moon check --target all --deny-warn`、`moon fmt --check`、`moon info` 接口无漂移；
-- **三端全量测试**：`moon test --deny-warn` 在 `wasm-gc`、`wasm`、`js` 全部通过（含 `README.mbt.md` 文档测试，共 59 项测试）；
+- **三端全量测试**：`moon test --deny-warn` 在 `wasm-gc`、`wasm`、`js` 全部通过（含 `README.mbt.md` 文档测试，共 61 项测试）；
 - **真实子进程与交互冒烟验证**：CI 自动验证 `bin/moon-play.mjs`、`bin/moon-uci.mjs`、`bin/moon-ucci.mjs`（含异步 `go infinite`/`ponder`/`stop`）、`bin/moon-duel.mjs`、9 项 `cmd/cli` 演示及 `tools/bench_moonbit_vs_python.py`；
 - **人工实机试玩验收**：维护者在本地通过 `start.cmd` 亲自测试棋感、开局多样性、界面名称及关页进程回收并提出修改要求，所有 GitHub 上传均由维护者逐次审核确认。

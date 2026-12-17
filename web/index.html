@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>moon-board-ai · MoonBit 原生多棋类人机对弈平台</title>
-    <link rel="stylesheet" href="./style.css?v=20261208d" />
+    <link rel="stylesheet" href="./style.css?v=20261217d" />
   </head>
   <body>
     <div id="svg-defs-host"></div>
@@ -46,31 +46,33 @@
     </header>
 
     <main class="layout">
-      <!-- Left: Luxury Board Stage + Matchup Banner + Step Playback Controls -->
+      <!-- Left 75% (3/4): Full-Viewport Zero-Scroll Hero Board Stage -->
       <section class="board-stage">
-        <div class="matchup-banner">
-          <label class="player-slot active-turn" id="slot-first" for="first-player">
-            <span class="slot-role" id="slot-first-role">先手 · 白方</span>
-            <select id="first-player" class="slot-select" aria-label="选择先手执棋方"></select>
-          </label>
-          <button type="button" class="vs-pill" id="btn-swap-sides" title="点击交换先手与后手">VS ⇄</button>
-          <label class="player-slot" id="slot-second" for="second-player">
-            <span class="slot-role" id="slot-second-role">后手 · 黑方</span>
-            <select id="second-player" class="slot-select" aria-label="选择后手执棋方"></select>
-          </label>
-        </div>
+        <div class="stage-top-bar">
+          <div class="matchup-banner">
+            <label class="player-slot active-turn" id="slot-first" for="first-player">
+              <span class="slot-role" id="slot-first-role">先手 · 白方</span>
+              <select id="first-player" class="slot-select" aria-label="选择先手执棋方"></select>
+            </label>
+            <button type="button" class="vs-pill" id="btn-swap-sides" title="点击交换先手与后手">VS ⇄</button>
+            <label class="player-slot" id="slot-second" for="second-player">
+              <span class="slot-role" id="slot-second-role">后手 · 黑方</span>
+              <select id="second-player" class="slot-select" aria-label="选择后手执棋方"></select>
+            </label>
+          </div>
 
-        <div class="status-bar">
-          <div class="status-pill" id="status-turn">加载 MoonBit 引擎中...</div>
-          <div class="status-pill accent" id="status-outcome">进行中</div>
-          <div class="status-pill subtle" id="status-ply">第 0 步</div>
-          <div class="thinking-badge" id="thinking-badge" hidden>
-            <span class="pulse-dot"></span><span id="thinking-text">AI 思考中...</span>
+          <div class="status-bar">
+            <div class="status-pill" id="status-turn">加载 MoonBit 引擎中...</div>
+            <div class="status-pill accent" id="status-outcome">进行中</div>
+            <div class="status-pill subtle" id="status-ply">第 0 步</div>
+            <div class="thinking-badge" id="thinking-badge" hidden>
+              <span class="pulse-dot"></span><span id="thinking-text">AI 思考中...</span>
+            </div>
           </div>
         </div>
 
         <div class="board-wrapper">
-          <div class="eval-column" title="基于 MoonBit 引擎局面评估换算的双方预估胜率">
+          <div class="eval-column" title="基于 MoonBit 中立裁判实时换算的双方精准预估胜率">
             <div class="eval-title">预估胜率</div>
             <div class="eval-pct eval-pct-second" id="eval-pct-second">黑 50%</div>
             <div class="eval-bar-wrap">
@@ -98,46 +100,46 @@
           </div>
         </div>
 
-        <div class="action-bar">
-          <button id="btn-auto-toggle" class="btn primary">▶ 开始自动对弈</button>
-          <button id="btn-ai-step" class="btn secondary">⏭ 走一步 (Step)</button>
-          <button id="btn-hint" class="btn">💡 提示 Top-3</button>
-          <button id="btn-undo" class="btn">↩ 悔棋</button>
-          <button id="btn-redo" class="btn">↪ 重做</button>
-          <button id="btn-reset" class="btn danger">⟲ 重新开局</button>
-        </div>
+        <div class="stage-bottom-bar">
+          <div class="action-bar">
+            <button id="btn-auto-toggle" class="btn primary">▶ 自动对弈</button>
+            <button id="btn-ai-step" class="btn secondary">⏭ 走一步</button>
+            <button id="btn-hint" class="btn">💡 提示</button>
+            <button id="btn-undo" class="btn">↩ 悔棋</button>
+            <button id="btn-redo" class="btn">↪ 重做</button>
+            <button id="btn-reset" class="btn danger">⟲ 重开</button>
+          </div>
 
-        <div class="playback-bar">
           <label class="speed-control" for="step-delay">
-            <span>步进演示间隔</span>
+            <span>步进间隔</span>
             <input id="step-delay" type="range" min="250" max="2200" step="50" value="750" />
-            <strong id="step-delay-label">0.75 s / 步</strong>
+            <strong id="step-delay-label">0.75 s</strong>
           </label>
-          <a href="#endgame-lab" class="jump-endgame-link">↓ 残局与自定义 FEN 加载</a>
         </div>
       </section>
 
-      <!-- Right: MoonBit-First Matchup, Live Telemetry, History & Optional Python Interop -->
+      <!-- Right 25% (1/4): Compact Scrollable Side Inspector (Page Itself Never Scrolls) -->
       <aside class="sidebar">
-        <!-- 1. MoonBit-First Quick Matchup & Engine Parameters (100% Zero-Python!) -->
+        <!-- 1. MoonBit-First Quick Matchup & Engine Parameters -->
         <div class="card">
           <div class="card-head">
-            <h2>🌙 MoonBit 原生人机与双 AI 对阵</h2>
-            <span class="studio-status" id="studio-status">纯 MoonBit 零 Python 驱动</span>
+            <h2>🌙 快速对阵</h2>
+            <span class="studio-status" id="studio-status">纯 MoonBit 驱动</span>
           </div>
           <div class="quick-match-bar">
-            <button type="button" class="quick-chip" id="qm-human-moon">👤 人机 vs Gemini 4 Neon</button>
-            <button type="button" class="quick-chip" id="qm-human-mcts">👤 人机 vs MoonBit MCTS</button>
-            <button type="button" class="quick-chip" id="qm-neon-hydro">🌙 Gemini 4 Neon vs Hydrogen</button>
+            <button type="button" class="quick-chip" id="qm-human-moon">👤 人机 vs Neon</button>
+            <button type="button" class="quick-chip" id="qm-human-mcts">👤 人机 vs MCTS</button>
+            <button type="button" class="quick-chip" id="qm-neon-hydro">🌙 Neon vs Hydrogen</button>
+            <button type="button" class="quick-chip" id="qm-neon-mcts">⚔️ Neon vs MCTS</button>
             <button type="button" class="quick-chip" id="qm-free">♟ 自由摆棋</button>
           </div>
           <div class="form-grid">
             <label id="param-label">
-              MoonBit 深度 / MCTS 模拟数
+              深度 / MCTS 模拟数
               <input id="engine-param" type="number" min="1" max="600" value="3" />
             </label>
             <label id="promo-label">
-              国际象棋升变子力
+              国象升变子力
               <select id="promo-select">
                 <option value="q" selected>后 (Queen)</option>
                 <option value="r">车 (Rook)</option>
@@ -151,111 +153,101 @@
         <!-- 2. Live Explainable Telemetry + Engine Log -->
         <div class="card">
           <div class="card-head">
-            <h2>实时思考与可解释评估</h2>
+            <h2>实时思考与评估</h2>
             <span class="actor-badge" id="telemetry-actor">待落子</span>
           </div>
 
           <div class="telemetry-grid">
             <div class="metric"><span>最新走法</span><strong id="m-best">—</strong></div>
             <div class="metric"><span>局面评估</span><strong id="m-score">—</strong></div>
+            <div class="metric"><span>思考耗时</span><strong id="m-time">—</strong></div>
             <div class="metric"><span>深度 / 策略</span><strong id="m-depth">—</strong></div>
             <div class="metric"><span>节点 / 静态</span><strong id="m-nodes">—</strong></div>
             <div class="metric"><span>TT 命中 / 截断</span><strong id="m-tt">—</strong></div>
-            <div class="metric"><span>思考耗时</span><strong id="m-time">—</strong></div>
           </div>
 
           <div class="pv-box">
-            <span class="label" id="pv-label">主变路径 (PV)：</span>
+            <span class="label" id="pv-label">主变 (PV)：</span>
             <code id="pv-line">—</code>
           </div>
 
-          <h3>MoonBit Top-K 候选走法评分（点击可直接落子）</h3>
+          <h3>Top-K 候选走法（点击直接落子）</h3>
           <div id="top-moves-list" class="top-moves-list">
-            <div class="empty-hint">点击「提示 Top-3」或让 MoonBit 落子查看候选分析</div>
+            <div class="empty-hint">点击「提示」或让 MoonBit 落子查看</div>
           </div>
 
           <div class="bot-log-wrap" id="bot-log-wrap">
             <div class="bot-log-head">
-              <h3>引擎思考与对弈记录</h3>
-              <button id="btn-clear-log" class="link-btn" type="button">清空日志</button>
+              <h3>引擎日志</h3>
+              <button id="btn-clear-log" class="link-btn" type="button">清空</button>
             </div>
-            <pre id="bot-io-log" class="bot-io-log">纯 MoonBit 编译引擎已就绪（无需 Python）：落子后将实时展示开局库、PVS+LMR 搜索深度、节点数、VCF 杀招与耗时。</pre>
+            <pre id="bot-io-log" class="bot-io-log">纯 MoonBit 引擎已就绪：支持一键零 Python 畅玩，或拖入 .py 零接触开打。</pre>
           </div>
         </div>
 
         <!-- 3. Move History -->
         <div class="card">
           <div class="card-head">
-            <h2>着法记录 (History)</h2>
+            <h2>着法记录</h2>
             <span class="mini-label" id="history-count">0 步</span>
           </div>
           <div id="history-list" class="history-list"></div>
         </div>
 
-        <!-- 4. External Python Script Zero-Touch Interop (Unified Server, Works Out of the Box) -->
-        <details class="card python-workshop-card" open>
+        <!-- 4. Endgame Lab & FEN Loader (Compact Collapsible Inside Sidebar — Zero Page Scroll) -->
+        <details class="card endgame-card" id="endgame-lab">
           <summary class="card-head" style="cursor:pointer;list-style:none;">
-            <h2>🐍 兼容外部 Python 脚本 · 拖入零接触对弈</h2>
-            <span class="mini-label">折叠/展开</span>
+            <h2>♟ 残局预设与 FEN 加载</h2>
+            <span class="mini-label">展开</span>
+          </summary>
+          <div class="preset-bar" id="preset-bar" style="margin-top:8px;"></div>
+          <div class="fen-bar" id="fen-bar" style="margin-top:8px;">
+            <input id="fen-input" type="text" spellcheck="false" placeholder="粘贴国象 FEN 或象棋 XiangqiFEN..." />
+            <button id="btn-load-fen" class="btn small primary">加载</button>
+            <button id="btn-copy-fen" class="btn small">复制</button>
+          </div>
+        </details>
+
+        <!-- 5. External Python Script Zero-Touch Interop -->
+        <details class="card python-workshop-card">
+          <summary class="card-head" style="cursor:pointer;list-style:none;">
+            <h2>🐍 外部 .py 零接触对弈</h2>
+            <span class="mini-label">展开</span>
           </summary>
 
           <label class="mini-label" style="display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;">
             <input type="checkbox" id="chk-zero-touch" checked />
-            <span>拖入/导入后自动配对 🌙 Gemini 4 Neon 并立即开始零接触对弈</span>
+            <span>拖入后自动配对 🌙 Gemini 4 Neon 零接触开打</span>
           </label>
 
-          <div class="dropzone" id="py-dropzone" tabindex="0" role="button" aria-label="拖入或点击导入 Python 脚本" style="margin-top:10px;">
+          <div class="dropzone" id="py-dropzone" tabindex="0" role="button" aria-label="拖入或点击导入 Python 脚本" style="margin-top:8px;">
             <input id="py-file-input" type="file" accept=".py" hidden />
             <div class="dropzone-icon">📂</div>
             <div class="dropzone-text">
-              <strong>拖入任意 <code>.py</code> 脚本直接零接触开打</strong>
-              <span>支持 <code>def choose_move(state)</code> 与标准 UCI / UCCI 协议（统一入口 <code>node bin/moon-studio.mjs</code> 直接托管）</span>
+              <strong>拖入任意 <code>.py</code> 零接触开打</strong>
+              <span>支持 <code>choose_move(state)</code> 与 UCI / UCCI</span>
             </div>
           </div>
 
           <div class="builtin-row">
             <span class="mini-label">内置对照脚本：</span>
             <div id="builtin-bots-bar" class="builtin-chips">
-              <span class="empty-hint">当前为零 Python 纯 MoonBit 模式</span>
+              <span class="empty-hint">纯 MoonBit 模式</span>
             </div>
           </div>
 
           <div class="imported-section">
             <div class="imported-head">
-              <span class="mini-label">已导入外部脚本</span>
-              <button id="btn-download-template" class="link-btn" type="button">⬇ 下载 Python 模板</button>
+              <span class="mini-label">已导入脚本</span>
+              <button id="btn-download-template" class="link-btn" type="button">⬇ 模板</button>
             </div>
             <div id="imported-bots-list" class="imported-bots-list">
-              <div class="empty-hint">当前使用纯 MoonBit 原生引擎，无需导入 Python 脚本即可直接对弈</div>
+              <div class="empty-hint">直接拖入 .py 文件即可开始</div>
             </div>
           </div>
         </details>
       </aside>
     </main>
-
-    <!-- Lower Section: Endgame Lab & Custom FEN Loader (positioned below main board & arena) -->
-    <section class="lower-workbench" id="endgame-lab">
-      <div class="card endgame-card">
-        <div class="card-head">
-          <div>
-            <h2>♟ 残局实验室与自定义 FEN 局面加载</h2>
-            <p class="endgame-sub">
-              选择预设经典残局或粘贴任意国际象棋 FEN / 中国象棋 XiangqiFEN，直接载入棋盘并用人类、MoonBit 引擎或你拖入的 Python 脚本一步步实测推演。
-            </p>
-          </div>
-          <button type="button" id="btn-scroll-top" class="btn small">↑ 回到棋盘</button>
-        </div>
-
-        <div class="preset-bar" id="preset-bar"></div>
-
-        <div class="fen-bar" id="fen-bar">
-          <label for="fen-input">FEN</label>
-          <input id="fen-input" type="text" spellcheck="false" placeholder="粘贴国际象棋 FEN 或中国象棋 XiangqiFEN..." />
-          <button id="btn-load-fen" class="btn small primary">加载局面</button>
-          <button id="btn-copy-fen" class="btn small">复制当前 FEN</button>
-        </div>
-      </div>
-    </section>
 
     <!-- Source Code Preview Modal -->
     <div id="code-modal" class="code-modal" hidden>
@@ -272,6 +264,6 @@
     </div>
 
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="./app.js?v=20261208f"></script>
+    <script type="module" src="./app.js?v=20261217d"></script>
   </body>
 </html>
