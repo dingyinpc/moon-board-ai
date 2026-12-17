@@ -1,0 +1,4 @@
+# Exclude local-only proposal and large binary web media assets from mooncakes.io package
+# (Full web demo media remains available in the GitHub repository)
+PROPOSAL.md
+web/assets/
