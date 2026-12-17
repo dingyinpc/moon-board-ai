@@ -1,10 +1,14 @@
 # moon-board-ai
 
 [![CI](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml)
+[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-v0.1.0-f59e0b.svg)](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Targets](https://img.shields.io/badge/MoonBit-wasm--gc%20%7C%20wasm%20%7C%20js-7c3aed.svg)](.github/workflows/ci.yml)
 
 **`dingyinpc/moon-board-ai`** 是一个用 **MoonBit** 编写的**游戏无关（Game-Agnostic）通用棋类博弈 AI 搜索引擎、游戏开发 SDK 与多算法自动评测竞技场**。
+
+> **作为 MoonBit 依赖安装（验收冻结版 `v0.1.0`）**：`moon add dingyinpc/moon-board-ai@0.1.0` · 包文档：[mooncakes.io/docs/dingyinpc/moon-board-ai](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
+> **专题文档**：[架构范围与外部包依赖边界 (`docs/SCOPE.md`)](docs/SCOPE.md) · [UCI / UCCI 协议符合性对照 (`docs/PROTOCOLS.md`)](docs/PROTOCOLS.md) · [AI 辅助开发与可解释性说明 (`docs/AI_USAGE.md`)](docs/AI_USAGE.md) · [验收核对说明 (`docs/ACCEPTANCE_NOTES.md`)](docs/ACCEPTANCE_NOTES.md)
 
 核心搜索层、SDK 与 Arena 层采用纯 MoonBit 零外部依赖设计。任意双人零和回合制棋类只需实现统一的 `@core.BoardGame` / `@core.EvaluatableGame` Trait，即可直接解锁四大搜索算法、4 档难度预设、悔棋/重做、Top-K 可解释走法提示、多算法自动竞技场、UCI/UCCI 协议以及浏览器零构建可视化对弈。
 
@@ -131,6 +135,8 @@ moon-board-ai/
 ## 快速开始
 
 ### 1. 全后端检查与测试
+
+> **本地实测验证工具链**：`moon 0.1.20261126` / `moonc v1.0.0-rc1+3c0520448`（GitHub Actions CI 每次运行均通过 `moon version --all` 记录实时工具链版本并全量通过三端检查）。
 
 ```bash
 moon check --target all --deny-warn

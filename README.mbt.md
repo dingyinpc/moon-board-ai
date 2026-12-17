@@ -1,6 +1,20 @@
 # dingyinpc/moon-board-ai
 
-Game-agnostic board game AI engine and game-developer SDK in MoonBit.
+Game-agnostic board game AI engine, developer SDK, and multi-algorithm Arena in **MoonBit** (`MIT` License).
+
+## Install
+
+```bash
+moon add dingyinpc/moon-board-ai@0.1.0
+```
+
+## Highlights
+
+- **Game-Agnostic Core (`core/`, `search/`)**: Zero-dependency `BoardGame` / `EvaluatableGame` traits with **PVS + Aspiration Windows + LMR + History Heuristic** Alpha-Beta (quiescence, TT, Multi-PV, root `searchmoves`, cooperative stop), deterministic **UCT MCTS**, and **Greedy / Random** baselines.
+- **SDK & Arena (`sdk/`, `arena/`)**: `GameSession` with 4 difficulty presets, `undo`/`redo`, Top-K hints, and round-robin Elo arena benchmarks.
+- **Three Built-in Games (`games/`)**: International Chess (wrapping `L76148/moonchess`), Chinese Chess / Xiangqi (wrapping `wbgxiaosu/xiangqi`), and pure-original Freestyle Gomoku with VCF solver.
+- **Standard Protocols (`protocol/uci`, `protocol/ucci`)**: Full required UCI (April 2006) and UCCI (v3.0) command sets with `searchmoves`, `banmoves`, `MultiPV`, `probe`/`pophash`, `ponder`/`ponderhit`, and mid-search `stop`.
+- **Links**: [GitHub Repository](https://github.com/dingyinpc/moon-board-ai) · [Scope & Dependencies](https://github.com/dingyinpc/moon-board-ai/blob/main/docs/SCOPE.md) · [UCI/UCCI Conformance](https://github.com/dingyinpc/moon-board-ai/blob/main/docs/PROTOCOLS.md) · [AI Usage](https://github.com/dingyinpc/moon-board-ai/blob/main/docs/AI_USAGE.md)
 
 All code examples below are verified automatically by `moon test`.
 
