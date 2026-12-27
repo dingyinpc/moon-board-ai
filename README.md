@@ -136,7 +136,7 @@ moon-board-ai/
 
 ### 1. 全后端检查与测试
 
-> **本地实测验证工具链**：`moon 0.1.20261126` / `moonc v1.0.0-rc1+3c0520448`（GitHub Actions CI 每次运行均通过 `moon version --all` 记录实时工具链版本并全量通过三端检查）。
+> **本地实测验证工具链**：`moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`（满足验收要求 `moonc ≥ 1.0.0-rc3`；GitHub Actions CI 每次运行均通过 `moon version --all` 记录实时工具链版本并全量通过三端检查）。
 
 ```bash
 moon check --target all --deny-warn

@@ -15,9 +15,9 @@
 | `register` | GUI→引擎 | `protocol/uci/uci.mbt` (`handle_line`) | `uci_test.mbt` (`UCI searchmoves...`)；`ci.yml` L49 | 处理 `register later` / `name ... code ...`，返回 `registration checking` 与 `registration ok` |
 | `ucinewgame` | GUI→引擎 | `protocol/uci/uci.mbt` (`handle_line`) | `uci_test.mbt` (`UCI handshake...`) | 重置棋局并清空置换表 `ab_engine.clear_tt()` |
 | `position [startpos\|fen] [moves ...]` | GUI→引擎 | `protocol/uci/uci.mbt` (`handle_position`) | `uci_test.mbt` 全 4 项单测；`ci.yml` L49, L55 | 完整重放合法走法序列并维护历史重复表 |
-| `go searchmoves <m1>...` | GUI→引擎 | `protocol/uci/uci.mbt` (`parse_go_params`, `handle_go`)；`search/alphabeta/alphabeta.mbt` (`filter_root_moves`) | `uci_test.mbt` L101；`README.mbt.md` L62；`ci.yml` L49 | 严格限定根节点候选且**不写入根 TT（防污染）**；合法交集为空返回 `bestmove 0000` |
+| `go searchmoves <m1>...` | GUI→引擎 | `protocol/uci/uci.mbt` (`parse_go_params`, `handle_go`)；`search/alphabeta/alphabeta.mbt` (`filter_root_moves`) | `uci_test.mbt` L101；`README.mbt.md` L70/L76；`ci.yml` L49 | 严格限定根节点候选且**不写入根 TT（防污染）**；合法交集为空返回 `bestmove 0000` |
 | `go depth / nodes / movetime / mate / wtime / btime / winc / binc / movestogo` | GUI→引擎 | `protocol/uci/uci.mbt` (`parse_go_params`, `time_budget_to_search_limits`) | `uci_test.mbt` L23, L101 | 完整解析深度、节点、时钟增量与 `mate <x>` 提前收敛目标 |
-| `go infinite` + `stop` | GUI→引擎 | `protocol/uci/uci.mbt` (`begin_line`, `step_search`, `stop_search`)；`bin/proto-runner.mjs` | `uci_test.mbt` L49；`README.mbt.md` L69；`ci.yml` L55-63 | 迭代加深持续搜索并保持 `bestmove` 直至收到 `stop` 毫秒级输出 |
+| `go infinite` + `stop` | GUI→引擎 | `protocol/uci/uci.mbt` (`begin_line`, `step_search`, `stop_search`)；`bin/proto-runner.mjs` | `uci_test.mbt` L49；`README.mbt.md` L81-83；`ci.yml` L55-63 | 迭代加深持续搜索并保持 `bestmove` 直至收到 `stop` 毫秒级输出 |
 | `go ponder` + `ponderhit` / `stop` | GUI→引擎 | `protocol/uci/uci.mbt` (`handle_line`, `begin_line`)；`bin/proto-runner.mjs` | `uci_test.mbt` L101；`ci.yml` L64-77 | `ponderhit` 无缝切入计时搜索，`stop` 立即中断（覆盖命中与未命中双路径） |
 | `quit` / `d` | GUI→引擎 | `protocol/uci/uci.mbt` (`handle_line`) | `uci_test.mbt` 全 4 项单测；`ci.yml` L49 | 安全终止搜索并退出进程；`d` 输出 ASCII 棋盘与当前 FEN |
 
