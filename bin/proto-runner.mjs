@@ -287,12 +287,15 @@ export async function runProtocolEntry(mode, entryFileUrl) {
     busyIsInfinite = item.isInfinite;
     busyIsPonder = item.isPonder;
     busyPonderBudgetMs = item.ponderBudgetMs;
-    busyStopReceived = Boolean(item.preStopped);
+    // A whole batch can arrive while the worker is still setting up a position.
+    // Keep finite requests intact, but never start an open-ended search on exit.
+    busyStopReceived = Boolean(item.preStopped) ||
+      ((busyIsInfinite || busyIsPonder) && (rlClosed || queue.some((it) => it.isQuit)));
     deferredDone = null;
     clearActiveTimer();
     if (item.isGo) {
-      Atomics.store(stopView, 0, item.preStopped ? 1 : 0);
-      if (!item.preStopped && item.immediateBudgetMs !== null) {
+      Atomics.store(stopView, 0, busyStopReceived ? 1 : 0);
+      if (!busyStopReceived && item.immediateBudgetMs !== null) {
         activeTimer = setTimeout(() => {
           Atomics.store(stopView, 0, 1);
         }, item.immediateBudgetMs);
@@ -306,6 +309,16 @@ export async function runProtocolEntry(mode, entryFileUrl) {
         if (control === "isready") process.stdout.write("readyok\n");
         else handlePonderHit(control === "ponderhit draw");
       }
+    }
+  }
+
+  function stopActiveSearch() {
+    busyStopReceived = true;
+    clearActiveTimer();
+    if (deferredDone !== null) {
+      finishDone(deferredDone);
+    } else {
+      Atomics.store(stopView, 0, 1);
     }
   }
 
@@ -381,13 +394,7 @@ export async function runProtocolEntry(mode, entryFileUrl) {
 
     if (cmd === "stop") {
       if (busy && busyIsGo) {
-        busyStopReceived = true;
-        clearActiveTimer();
-        if (deferredDone !== null) {
-          finishDone(deferredDone);
-        } else {
-          Atomics.store(stopView, 0, 1);
-        }
+        stopActiveSearch();
       } else {
         let marked = false;
         for (let i = queue.length - 1; i >= 0; i--) {
@@ -445,36 +452,10 @@ export async function runProtocolEntry(mode, entryFileUrl) {
     }
 
     if (cmd === "quit") {
-      if (busy && busyIsGo) {
-        busyStopReceived = true;
-        clearActiveTimer();
-        if (deferredDone !== null) {
-          queue.push({
-            line: clean,
-            isGo: false,
-            isInfinite: false,
-            isPonder: false,
-            immediateBudgetMs: null,
-            ponderBudgetMs: null,
-            preStopped: false,
-            isQuit: true,
-          });
-          finishDone(deferredDone);
-          return;
-        }
-        Atomics.store(stopView, 0, 1);
-      }
-      queue.push({
-        line: clean,
-        isGo: false,
-        isInfinite: false,
-        isPonder: false,
-        immediateBudgetMs: null,
-        ponderBudgetMs: null,
-        preStopped: false,
-        isQuit: true,
-      });
-      pump();
+      // Enqueue first: finishing a deferred search can immediately call pump().
+      queue.push({ line: clean, isGo: false, isQuit: true });
+      if (busy && busyIsGo) stopActiveSearch();
+      else pump();
       return;
     }
 
@@ -483,12 +464,7 @@ export async function runProtocolEntry(mode, entryFileUrl) {
       (busyIsInfinite || busyIsPonder) &&
       (cmd === "position" || cmd === "ucinewgame" || cmd === "uccinewgame" || cmd === "go")
     ) {
-      busyStopReceived = true;
-      if (deferredDone !== null) {
-        finishDone(deferredDone);
-      } else {
-        Atomics.store(stopView, 0, 1);
-      }
+      stopActiveSearch();
     }
 
     const isGo = cmd === "go";
@@ -511,14 +487,8 @@ export async function runProtocolEntry(mode, entryFileUrl) {
   rl.on("close", () => {
     rlClosed = true;
     if (busy && (busyIsInfinite || busyIsPonder)) {
-      busyStopReceived = true;
-      if (deferredDone !== null) {
-        finishDone(deferredDone);
-        return;
-      }
-      if (queue.every((it) => !it.isQuit)) {
-        Atomics.store(stopView, 0, 1);
-      }
+      stopActiveSearch();
+      return;
     }
     if (!busy && queue.length === 0) {
       shutdown(0);
