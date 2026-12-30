@@ -3,7 +3,7 @@ test "UCCI handshake, position fen, forced mate, and quit" {
   let ucci = @ucci.UcciSession::new(default_depth=2)
   let (id_lines, quit0) = ucci.handle_line("ucci")
   assert_false(quit0)
-  assert_eq(id_lines[0], "id name moon-board-ai-xiangqi 0.1.1")
+  assert_eq(id_lines[0], "id name moon-board-ai-xiangqi 0.1.2")
   assert_eq(id_lines[id_lines.length() - 1], "ucciok")
   let (ready, _) = ucci.handle_line("isready")
   assert_eq(ready, ["readyok"])

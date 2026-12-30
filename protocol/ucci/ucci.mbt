@@ -816,7 +816,7 @@ pub fn UcciSession::handle_line(
     "ucci" =>
       (
         [
-          "id name moon-board-ai-xiangqi 0.1.1",
+          "id name moon-board-ai-xiangqi 0.1.2",
           "id copyright MIT License (c) 2026 dingyinpc",
           "id author dingyinpc",
           "option depth type spin min 1 max 10 default \{self.default_depth}",

@@ -1,16 +1,19 @@
 # moon-board-ai
 
 [![CI](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml)
-[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-v0.1.1-f59e0b.svg)](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
+[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-v0.1.2-f59e0b.svg)](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Targets](https://img.shields.io/badge/MoonBit-wasm--gc%20%7C%20wasm%20%7C%20js-7c3aed.svg)](.github/workflows/ci.yml)
 
 **`dingyinpc/moon-board-ai`** 是一个用 **MoonBit** 编写的**游戏无关（Game-Agnostic）通用棋类博弈 AI 搜索引擎、游戏开发 SDK 与多算法自动评测竞技场**。
 
-> **作为 MoonBit 依赖安装（补丁版 `v0.1.1`）**：`moon add dingyinpc/moon-board-ai@0.1.1` · 包文档：[mooncakes.io/docs/dingyinpc/moon-board-ai](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
+> **作为 MoonBit 依赖安装（补丁版 `v0.1.2`）**：`moon add dingyinpc/moon-board-ai@0.1.2` · 包文档：[mooncakes.io/docs/dingyinpc/moon-board-ai](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
+>
+> **快速体验**：[运行首个示例](#快速开始) · [配置 `moon.pkg` 并运行 SDK 示例](README.mbt.md#install) · [浏览器和终端对弈](#play)
+>
 > **专题文档**：[架构范围与外部包依赖边界 (`docs/SCOPE.md`)](docs/SCOPE.md) · [UCI / UCCI 协议符合性对照 (`docs/PROTOCOLS.md`)](docs/PROTOCOLS.md) · [AI 辅助开发与可解释性说明 (`docs/AI_USAGE.md`)](docs/AI_USAGE.md) · [验收核对说明 (`docs/ACCEPTANCE_NOTES.md`)](docs/ACCEPTANCE_NOTES.md)
 
-核心搜索层、SDK 与 Arena 层采用纯 MoonBit 零外部依赖设计。任意双人零和回合制棋类只需实现统一的 `@core.BoardGame` / `@core.EvaluatableGame` Trait，即可直接解锁四大搜索算法、4 档难度预设、悔棋/重做、Top-K 可解释走法提示、多算法自动竞技场、UCI/UCCI 协议以及浏览器零构建可视化对弈。
+核心搜索层、SDK 与 Arena 层采用纯 MoonBit 零外部依赖设计。双人零和回合制棋类实现 `@core.BoardGame` 和 `@core.EvaluatableGame` 后，可复用四种搜索算法、难度预设、悔棋与重做、Top-K 走法提示和竞技场。仓库另提供国际象棋 UCI、中国象棋 UCCI 接口及三种棋类的浏览器对弈示例。
 
 ---
 
@@ -31,7 +34,7 @@ flowchart TB
   end
   subgraph Apps["应用交付与协议生态"]
     A1["sdk/ + arena/<br/>GameSession · 4 档难度 · 自动循环赛 Elo"]
-    A2["protocol/uci & ucci + bin/<br/>完整 UCI 2006 / UCCI 3.0（Worker + SharedArrayBuffer）"]
+    A2["protocol/uci & ucci + bin/<br/>UCI 2006 / UCCI 3.0（Worker + SharedArrayBuffer）"]
     A3["bridge/web + web/ + bin/<br/>零 Python 纯 MoonBit 浏览器与终端人机 · 可选外部脚本评测"]
   end
   Games --> Core --> Search --> Apps
@@ -53,8 +56,8 @@ flowchart TB
 - **`arena/`**：多算法自动互打竞技场，支持自动交换先后手、全循环赛（Round-Robin）、先手胜率统计、平均每步节点数、Elo 差估算以及 Markdown / JSON 报表一键导出。
 
 ### 3. 三大棋类 + UCI / UCCI 协议 + 浏览器可视化对战台
-- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），支持常见和棋裁决（逼和、50 步、三次重复、子力不足）、**零堆分配 `UInt64` 位棋盘结构评估**（中残局平滑插值、双象、叠兵/孤兵/通路兵、开放线车、王翼兵盾）、纯 MoonBit 经典开局库（`book.mbt`）、伪合法优先吃子静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
-- **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）、困毙判负与 FEN 60 回合自然限着**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何与战略评估（**士象全防线、双过河兵联动、中炮牵制、肋道车**）、纯 MoonBit 象棋开局库（`book.mbt`）与 **完整 UCCI（v3.0）必需交互协议**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec`、`go depth infinite` 与异步 `stop`）。
+- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），支持常见和棋裁决（逼和、50 步、三次重复、子力不足）、**零堆分配 `UInt64` 位棋盘结构评估**（中残局平滑插值、双象、叠兵/孤兵/通路兵、开放线车、王翼兵盾）、纯 MoonBit 经典开局库（`book.mbt`）、伪合法优先吃子静态搜索，支持标准 **FEN** 导入导出与 **UCI（April 2006）协议接口**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
+- **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）、困毙判负与 FEN 60 回合自然限着**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何与战略评估（**士象全防线、双过河兵联动、中炮牵制、肋道车**）、纯 MoonBit 象棋开局库（`book.mbt`）与 **UCCI（v3.0）协议接口**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec`、`go depth infinite` 与异步 `stop`）。
 - **五子棋（`games/gomoku/`，纯自研）**：支持 `5×5 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估与 **纯 MoonBit 瞬时杀招及 VCF（连续冲四绝杀）求解器（`vcf.mbt`）**。
 - **零 Python 纯 MoonBit 浏览器与终端人机对弈 + 拖入 `.py` 零接触兼容（`bridge/web/` + `web/` + `bin/moon-studio.mjs` + `bin/moon-play.mjs`）**：利用 MoonBit `foreign_library` 将 8 个原生引擎、棋盘/棋子 SVG 矢量渲染（`bridge/web/assets.mbt`）与残局库全部编译为单文件 `web/engine.js`。统一入口 `bin/moon-studio.mjs` 在**无 Python 环境**下直接畅玩全套纯 MoonBit 人机与双 AI 观战；当本机装有 Python 时，拖入可信的 `.py` 脚本（自动识别 `def choose_move(state)` 与 UCI/UCCI）即可**零接触自动配对 MoonBit Neon 并立即开打**。
 
@@ -77,8 +80,8 @@ moon-board-ai/
 │   ├── chess/          # 国际象棋适配、FIDE 和棋裁决、参数化几何评估与战术测试
 │   └── xiangqi/        # 中国象棋适配、增量 Zobrist、长将判负、几何评估与战术测试
 ├── protocol/
-│   ├── uci/            # 国际象棋完整 UCI (April 2006) 协议（含 searchmoves/MultiPV/Ponder/mate/stop）
-│   └── ucci/           # 中国象棋完整 UCCI (v3.0) 协议（含 banmoves/searchmoves/probe/draw/ponder/stop）
+│   ├── uci/            # 国际象棋UCI (April 2006) 协议（含 searchmoves/MultiPV/Ponder/mate/stop）
+│   └── ucci/           # 中国象棋UCCI (v3.0) 协议（含 banmoves/searchmoves/probe/draw/ponder/stop）
 ├── bridge/web/         # MoonBit foreign_library JS/ESM 桥接层
 ├── bridge/stdio/       # MoonBit stdin/stdout 协议与外部裁判桥接层
 ├── bin/                # 统一入口 (moon-studio 零 Python+拖入 .py 零接触 / moon-play / moon-duel / UCI / UCCI)
@@ -194,20 +197,20 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 
 ---
 
-## UCI / UCCI 完整协议兼容目标、边界与实测交互案例
+## UCI / UCCI 协议范围与实测交互案例
 
-为确保外部专业对弈 GUI（CuteChess、Arena、En Croissant、象棋巫师 / 兵河界面等）的完整分析与对弈流程，项目将 **UCI（April 2006）** 与 **UCCI（v3.0）** 的全部必需交互行为均纳入交付并已通过三端单测与真实子进程验证：
+项目通过标准输入输出对接棋类 GUI。下表列出支持的命令，[协议验证说明](docs/PROTOCOLS.md) 给出单元测试和子进程测试的覆盖范围。具体 GUI 版本的兼容性仍需在对应客户端验证。
 
-| 协议 | 最终目标标准 | 已完整实现并验证的必需协议行为 | 非必需外部资源说明 |
+| 协议 | 参考标准 | 支持的协议行为 | 非必需外部资源说明 |
 | :--- | :--- | :--- | :--- |
-| **UCI** | **Universal Chess Interface（April 2006 规范）完整必需行为** | **GUI→引擎**：`uci`、`debug [on\|off]`、`isready`（搜索期实时返回 `readyok`）、`setoption name Hash\|Clear Hash\|MultiPV\|Ponder\|Depth\|Engine\|Simulations ...`、`register`（`later` / `name ... code ...`）、`ucinewgame`、`position [startpos\|fen] [moves ...]`、`go` 全参数（**`searchmoves <m1>...`** 严格限定根节点候选着法且不污染置换表、无合法候选返回 `bestmove 0000`；`ponder`、`wtime`/`btime`/`winc`/`binc`/`movestogo`、`depth`、`nodes`、`mate <x>`、`movetime`、`infinite` 保持至收到 `stop` 才输出 `bestmove`）、**`stop`**（Worker + `SharedArrayBuffer` 毫秒级中断）、**`ponderhit`**（从后台思考无缝切入正式计时搜索）、`quit`、`d`<br>**引擎→GUI**：`id`、`option`、`uciok`、`readyok`、`registration checking\|ok`、`info depth ... [multipv k] score [cp\|mate] nodes ... pv ...`、`info string ...`、`bestmove <move> [ponder <mv>]`（终局或限定空集返回 `bestmove 0000`） | 本项目以 MIT 开源，不引入商业防盗版 `copyprotection` 校验，也不随仓库内置第三方商业开局库文件 |
-| **UCCI** | **Universal Chinese Chess Interface（UCCI v3.0 规范）完整必需行为** | **界面→引擎**：`ucci`、`debug [on\|off]`、`isready`（搜索期实时返回 `readyok`）、`setoption`（`depth`/`engine`/`hashsize`/`clearhash`/`usemillisec`/`ponder`/`newgame`）、`uccinewgame`、`position [startpos\|fen] [moves ...]`（同时兼容红方 `w`/`r` FEN 标记）、**`banmoves <m1>...`**（真实根着排除，全禁返回 `nobestmove`）、`go` 全参数（**`searchmoves <m1>...`**、`draw`、`ponder`、`depth`、`nodes`、`movetime`、`time`/`opptime`/`increment`/`oppincrement`/`movestogo`、`infinite`）、**`ponderhit [draw]`**、**`stop`**、**`probe [startpos\|fen] [moves ...]`**（查询置换表返回 `pophash`）、`quit`<br>**引擎→界面**：`id`、`option`、`ucciok`、`readyok`、`info depth ...`、`pophash [bestmove <mv>] [exact\|lowerbound\|upperbound <score> depth <d>]`、`bestmove <move> [ponder <mv>] [draw]` / `nobestmove`、`bye` | 仓库不打包第三方 `.obk`/`.bin` 开局库文件（`usebook`/`bookfiles` 选项可安全接收且默认关闭） |
+| **UCI** | **Universal Chess Interface（April 2006 规范）** | **GUI→引擎**：`uci`、`debug [on\|off]`、`isready`（搜索期实时返回 `readyok`）、`setoption name Hash\|Clear Hash\|MultiPV\|Ponder\|Depth\|Engine\|Simulations ...`、`register`（`later` / `name ... code ...`）、`ucinewgame`、`position [startpos\|fen] [moves ...]`、`go` 全参数（**`searchmoves <m1>...`** 严格限定根节点候选着法且不污染置换表、无合法候选返回 `bestmove 0000`；`ponder`、`wtime`/`btime`/`winc`/`binc`/`movestogo`、`depth`、`nodes`、`mate <x>`、`movetime`、`infinite` 保持至收到 `stop` 才输出 `bestmove`）、**`stop`**（Worker + `SharedArrayBuffer` 毫秒级中断）、**`ponderhit`**（从后台思考无缝切入正式计时搜索）、`quit`、`d`<br>**引擎→GUI**：`id`、`option`、`uciok`、`readyok`、`registration checking\|ok`、`info depth ... [multipv k] score [cp\|mate] nodes ... pv ...`、`info string ...`、`bestmove <move> [ponder <mv>]`（终局或限定空集返回 `bestmove 0000`） | 本项目以 MIT 开源，不引入商业防盗版 `copyprotection` 校验，也不随仓库内置第三方商业开局库文件 |
+| **UCCI** | **Universal Chinese Chess Interface（UCCI v3.0 规范）** | **界面→引擎**：`ucci`、`debug [on\|off]`、`isready`（搜索期实时返回 `readyok`）、`setoption`（`depth`/`engine`/`hashsize`/`clearhash`/`usemillisec`/`ponder`/`newgame`）、`uccinewgame`、`position [startpos\|fen] [moves ...]`（同时兼容红方 `w`/`r` FEN 标记）、**`banmoves <m1>...`**（真实根着排除，全禁返回 `nobestmove`）、`go` 全参数（**`searchmoves <m1>...`**、`draw`、`ponder`、`depth`、`nodes`、`movetime`、`time`/`opptime`/`increment`/`oppincrement`/`movestogo`、`infinite`）、**`ponderhit [draw]`**、**`stop`**、**`probe [startpos\|fen] [moves ...]`**（查询置换表返回 `pophash`）、`quit`<br>**引擎→界面**：`id`、`option`、`ucciok`、`readyok`、`info depth ...`、`pophash [bestmove <mv>] [exact\|lowerbound\|upperbound <score> depth <d>]`、`bestmove <move> [ponder <mv>] [draw]` / `nobestmove`、`bye` | 仓库不打包第三方 `.obk`/`.bin` 开局库文件（`usebook`/`bookfiles` 选项可安全接收且默认关闭） |
 
 ### 三大棋类规则裁决边界说明
 
-| 棋类 | 已完整实现的规则与裁决 | 明确界定的范围说明 |
+| 棋类 | 支持的规则与裁决 | 明确界定的范围说明 |
 | :--- | :--- | :--- |
-| **国际象棋（`games/chess/`）** | 完整走法生成（含王车易位、吃过路兵、升变）、将杀、逼和、50 步自然限着（`halfmove_clock >= 100`）、三次重复和棋、基础子力不足和棋（`K vs K`、`K+N/B vs K`、同色格 `K+B vs K+B`）、终局走法拦截 | 不另行区分 75 步 / 五次重复强制和棋变体，也不包含超出上述标准子力组合的复杂死局（help-mate 不可达）静态证明 |
+| **国际象棋（`games/chess/`）** | 完整走法生成（含王车易位、吃过路兵、升变）、逼和、将杀优先于 50 步计数，未将杀时达到 100 半回合或三次重复自动判和、基础子力不足和棋（`K vs K`、`K+N/B vs K`、同色格 `K+B vs K+B`）、终局走法拦截 | 未模拟棋手申请和棋的过程，未单独实现 75 步 / 五次重复强制和棋或复杂死局静态证明 |
 | **中国象棋（`games/xiangqi/`）** | 完整走法生成、将帅照面、将杀与困毙判负、60 回合（120 半回合）无吃子自然限着和棋、三次重复和棋、单方连续将杀的**长将判负**、中英文记谱双向解析、终局走法拦截 | 复杂亚规长捉 / 一将一捉（perpetual chase）不在引擎内部规则层裁决，遵循 UCCI 3.0 惯例交由外部裁判 / GUI 通过 `banmoves` 下发禁着处理 |
 | **五子棋（`games/gomoku/`）** | `5×5 ~ 15×15` 可配置棋盘（常用 `9×9` / `15×15`）、增量 Zobrist 哈希、**无禁手自由五子棋（Freestyle Gomoku，五连及以上判胜）**、满盘和棋 | 明确不实现连珠（Renju）黑棋三三/四四/长连禁手规则 |
 
@@ -221,7 +224,7 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 
 ```text
 > uci
-id name moon-board-ai 0.1.1
+id name moon-board-ai 0.1.2
 id author dingyinpc
 option name Depth type spin default 3 min 1 max 12
 option name Engine type combo default alphabeta var alphabeta var mcts var greedy var random
@@ -263,7 +266,7 @@ bestmove d2d4
 
 ```text
 > ucci
-id name moon-board-ai-xiangqi 0.1.1
+id name moon-board-ai-xiangqi 0.1.2
 id copyright MIT License (c) 2026 dingyinpc
 id author dingyinpc
 option depth type spin min 1 max 10 default 3
@@ -301,6 +304,8 @@ bestmove b2c2
 > quit
 bye
 ```
+
+<a id="play"></a>
 
 ### 4. 纯 MoonBit 零 Python 人机对弈（浏览器可视化 & 终端直玩）
 
