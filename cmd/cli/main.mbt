@@ -326,16 +326,26 @@ fn run_bench_demo() -> Unit {
 }
 
 ///|
+// Node puts both the runtime and the script path before user arguments.
+#cfg(target="js")
+const COMMAND_INDEX = 2
+
+///|
+#cfg(not(target="js"))
+const COMMAND_INDEX = 1
+
+///|
 fn main {
   let args = @env.args()
-  if args.length() <= 1 {
+  if args.length() <= COMMAND_INDEX {
     run_chess_showcase()
     run_xiangqi_showcase()
     run_gomoku_showcase()
     run_arena_demo()
     return
   }
-  match args[1] {
+  let command = args[COMMAND_INDEX:]
+  match command[0] {
     "chess" => run_chess_showcase()
     "xiangqi" => run_xiangqi_showcase()
     "gomoku" => run_gomoku_showcase()
@@ -344,24 +354,24 @@ fn main {
     "arena" => run_arena_demo()
     "bench" => run_bench_demo()
     "fen" =>
-      if args.length() >= 3 {
-        let depth = if args.length() >= 4 {
-          parse_int_arg(args[3], 3)
+      if command.length() >= 2 {
+        let depth = if command.length() >= 3 {
+          parse_int_arg(command[2], 3)
         } else {
           3
         }
-        run_fen_analyzer(args[2], depth)
+        run_fen_analyzer(command[1], depth)
       } else {
         println("Usage: moon run cmd/cli -- fen \"<FEN>\" [depth]")
       }
     "xfen" =>
-      if args.length() >= 3 {
-        let depth = if args.length() >= 4 {
-          parse_int_arg(args[3], 3)
+      if command.length() >= 2 {
+        let depth = if command.length() >= 3 {
+          parse_int_arg(command[2], 3)
         } else {
           3
         }
-        run_xfen_analyzer(args[2], depth)
+        run_xfen_analyzer(command[1], depth)
       } else {
         println("Usage: moon run cmd/cli -- xfen \"<XiangqiFEN>\" [depth]")
       }

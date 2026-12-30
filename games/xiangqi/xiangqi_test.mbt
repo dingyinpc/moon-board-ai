@@ -66,3 +66,28 @@ test "Xiangqi special rules: flying-general, stalemate loss, and perpetual check
   assert_eq(draw60.outcome(), @core.GameOutcome::Draw)
   assert_eq(draw60.legal_moves().length(), 0)
 }
+
+///|
+test "Xiangqi FEN retains the 60-move draw across export and reload" {
+  let before = @xiangqi.XiangqiGame::from_fen(
+    "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 119 60",
+  ).unwrap()
+  let drawn = play_xq_seq(before, ["a8a7"])
+  assert_eq(drawn.outcome(), @core.GameOutcome::Draw)
+  assert_eq(drawn.to_fen(), "3k5/9/R8/8p/9/9/9/9/9/1R3K3 b - - 120 60")
+  let restored = @xiangqi.XiangqiGame::from_fen(drawn.to_fen()).unwrap()
+  assert_eq(restored.outcome(), @core.GameOutcome::Draw)
+  assert_eq(restored.legal_moves().length(), 0)
+}
+
+///|
+test "Xiangqi FEN accepts legacy move numbers and resets the clock on capture" {
+  let legacy = @xiangqi.XiangqiGame::from_fen(
+    "3k5/R8/9/8p/9/9/9/9/9/1R3K3 r - - 61",
+  ).unwrap()
+  assert_eq(legacy.to_fen(), "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 61")
+  let game = play_xq_seq(@xiangqi.XiangqiGame::initial(), ["h2e2", "h9g7"])
+  assert_true(game.to_fen().has_suffix(" w - - 2 2"))
+  let captured = play_xq_seq(game, ["e2e6"])
+  assert_true(captured.to_fen().has_suffix(" b - - 0 2"))
+}

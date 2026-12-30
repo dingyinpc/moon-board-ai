@@ -140,7 +140,10 @@ pub fn XiangqiGame::from_fen(fen : String) -> Result[XiangqiGame, String] {
 ///|
 /// Exports the current board as a XiangqiFEN string.
 pub fn XiangqiGame::to_fen(self : XiangqiGame) -> String {
-  self.board.to_fen()
+  // The rules library emits a five-field FEN without the no-capture clock.
+  let layout = self.board.to_fen().before(" ").unwrap()
+  let side = if self.board.side().is_red() { "w" } else { "b" }
+  "\{layout} \{side} - - \{self.non_capture_plies} \{self.board.move_number}"
 }
 
 ///|

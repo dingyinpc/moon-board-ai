@@ -299,6 +299,28 @@ export async function runProtocolEntry(mode, entryFileUrl) {
       }
     }
     worker.postMessage({ type: "line", line: item.line });
+    // A GUI can send position, go and control commands in a single write.
+    // Wait for earlier setup to finish, then handle these before the search ends.
+    if (item.isGo) {
+      for (const control of item.controls) {
+        if (control === "isready") process.stdout.write("readyok\n");
+        else handlePonderHit(control === "ponderhit draw");
+      }
+    }
+  }
+
+  function handlePonderHit(draw) {
+    if (!busyIsPonder || busyStopReceived) return;
+    busyIsPonder = false;
+    busyDrawOnPonderhit = mode === "ucci" && draw;
+    if (deferredDone !== null) {
+      finishDone(deferredDone);
+    } else {
+      clearActiveTimer();
+      activeTimer = setTimeout(() => {
+        Atomics.store(stopView, 0, 1);
+      }, busyPonderBudgetMs ?? 400);
+    }
   }
 
   worker.on("message", (msg) => {
@@ -391,21 +413,16 @@ export async function runProtocolEntry(mode, entryFileUrl) {
       return;
     }
 
+    const pendingGo = queue.at(-1);
+    if (pendingGo?.isGo && (cmd === "isready" || cmd === "ponderhit")) {
+      pendingGo.controls.push(cmd === "ponderhit" && tokens[1]?.toLowerCase() === "draw"
+        ? "ponderhit draw" : cmd);
+      return;
+    }
+
     if (cmd === "ponderhit") {
       if (busy && busyIsGo && busyIsPonder) {
-        busyIsPonder = false;
-        if (mode === "ucci" && tokens.length >= 2 && tokens[1].toLowerCase() === "draw") {
-          busyDrawOnPonderhit = true;
-        }
-        if (deferredDone !== null) {
-          finishDone(deferredDone);
-        } else {
-          const budget = busyPonderBudgetMs !== null ? busyPonderBudgetMs : 400;
-          clearActiveTimer();
-          activeTimer = setTimeout(() => {
-            Atomics.store(stopView, 0, 1);
-          }, budget);
-        }
+        handlePonderHit(tokens[1]?.toLowerCase() === "draw");
       } else if (!busy) {
         queue.push({
           line: clean,
@@ -481,6 +498,7 @@ export async function runProtocolEntry(mode, entryFileUrl) {
     queue.push({
       line: clean,
       isGo,
+      controls: [],
       isInfinite: timing.isInfinite,
       isPonder: timing.isPonder,
       immediateBudgetMs: timing.immediateBudgetMs,
