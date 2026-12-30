@@ -758,7 +758,7 @@ pub fn UciSession::handle_line(
     "uci" =>
       (
         [
-          "id name moon-board-ai 0.1.0",
+          "id name moon-board-ai 0.1.1",
           "id author dingyinpc",
           "option name Depth type spin default \{self.default_depth} min 1 max 12",
           "option name Engine type combo default alphabeta var alphabeta var mcts var greedy var random",

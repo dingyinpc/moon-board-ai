@@ -707,7 +707,7 @@ function startListening(tryPort, attemptsLeft) {
     server.removeListener("error", onErr);
     port = tryPort;
     const url = `http://${host}:${port}/`;
-    const pyMsg = PY ? `Python ${PY.version} 拖入沙盒已就绪` : "零 Python 纯 MoonBit 模式";
+    const pyMsg = PY ? `Python ${PY.version} 已就绪，请仅导入可信脚本` : "零 Python 纯 MoonBit 模式";
     const exitMsg = autoExit ? " | 关闭页面或窗口将自动清理全部进程" : "";
     console.log(`moon-board-ai Unified Arena listening at ${url} (${pyMsg}${exitMsg})`);
     if (autoOpen) openBrowser(url);

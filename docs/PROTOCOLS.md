@@ -4,6 +4,8 @@
 
 - **异步宿主层**：`bin/proto-runner.mjs`（由 `bin/moon-uci.mjs` / `bin/moon-ucci.mjs` 启动）通过 Node `worker_threads` + `SharedArrayBuffer` 原子停止位驱动 `bridge/stdio/stdio.mbt`，在 `go infinite` / `go ponder` 搜索期间实时响应 `isready`、`ponderhit` 与 `stop`。
 
+在仓库根目录执行 `moon build bridge/stdio --target js --release` 和 `node --test tools/protocol-queue.test.mjs`，可以验证 UCI 与 UCCI 在同一批输入中连续收到 `position`、`go` 和 `isready` 或 `ponderhit` 时的响应顺序。
+
 ## 1. 国际象棋 UCI（April 2006 规范）
 
 | 命令 | 方向 | 实现位置 | 单元测试 / CI 验证位置 | 关键行为说明 |

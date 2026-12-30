@@ -3,7 +3,7 @@ test "UCI handshake, position replay, and forced mate search" {
   let uci = @uci.UciSession::new(default_depth=2)
   let (id_lines, quit0) = uci.handle_line("uci")
   assert_false(quit0)
-  assert_eq(id_lines[0], "id name moon-board-ai 0.1.0")
+  assert_eq(id_lines[0], "id name moon-board-ai 0.1.1")
   assert_eq(id_lines[id_lines.length() - 1], "uciok")
   let (ready_lines, _) = uci.handle_line("isready")
   assert_eq(ready_lines, ["readyok"])

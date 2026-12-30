@@ -5,7 +5,7 @@ Game-agnostic board game AI engine, developer SDK, and multi-algorithm Arena in 
 ## Install
 
 ```bash
-moon add dingyinpc/moon-board-ai@0.1.0
+moon add dingyinpc/moon-board-ai@0.1.1
 ```
 
 ## Highlights

@@ -558,7 +558,7 @@ async function probeStudioBackend() {
       ? `● MoonBit · Py ${data.python_version} 就绪`
       : "● 纯 MoonBit 零 Python";
     statusEl.title = studioOnline
-      ? `MoonBit 原生主驱，本机 Python ${data.python_version} 拖入沙盒已就绪`
+      ? `MoonBit 原生主驱，本机 Python ${data.python_version} 以当前用户权限运行，请仅导入可信脚本`
       : "纯 MoonBit 原生驱动，零 Python 即可畅玩全部 8 个引擎";
     statusEl.className = "studio-status connected";
     startStudioLifecycle();

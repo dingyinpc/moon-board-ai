@@ -13,7 +13,7 @@
     <div id="global-drop-overlay" class="global-drop-overlay" hidden>
       <div class="global-drop-card">
         <div class="drop-icon">🐍</div>
-        <h2>松开即可导入 Python AI 脚本并零接触自动开打</h2>
+        <h2>仅导入可信脚本，松开后将以本机用户权限运行</h2>
         <p>支持 <code>def choose_move(state)</code> 函数式脚本或标准 UCI / UCCI 协议，自动对战 Gemini 4 Neon</p>
       </div>
     </div>
@@ -224,7 +224,7 @@
             <input id="py-file-input" type="file" accept=".py" hidden />
             <div class="dropzone-icon">📂</div>
             <div class="dropzone-text">
-              <strong>拖入任意 <code>.py</code> 零接触开打</strong>
+              <strong>仅拖入可信的 <code>.py</code>，脚本将在本机运行</strong>
               <span>支持 <code>choose_move(state)</code> 与 UCI / UCCI</span>
             </div>
           </div>
@@ -264,6 +264,6 @@
     </div>
 
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="./app.js?v=20261217e"></script>
+    <script type="module" src="./app.js?v=20261230"></script>
   </body>
 </html>

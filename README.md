@@ -1,13 +1,13 @@
 # moon-board-ai
 
 [![CI](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/dingyinpc/moon-board-ai/actions/workflows/ci.yml)
-[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-v0.1.0-f59e0b.svg)](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
+[![mooncakes.io](https://img.shields.io/badge/mooncakes.io-v0.1.1-f59e0b.svg)](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Targets](https://img.shields.io/badge/MoonBit-wasm--gc%20%7C%20wasm%20%7C%20js-7c3aed.svg)](.github/workflows/ci.yml)
 
 **`dingyinpc/moon-board-ai`** 是一个用 **MoonBit** 编写的**游戏无关（Game-Agnostic）通用棋类博弈 AI 搜索引擎、游戏开发 SDK 与多算法自动评测竞技场**。
 
-> **作为 MoonBit 依赖安装（验收冻结版 `v0.1.0`）**：`moon add dingyinpc/moon-board-ai@0.1.0` · 包文档：[mooncakes.io/docs/dingyinpc/moon-board-ai](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
+> **作为 MoonBit 依赖安装（补丁版 `v0.1.1`）**：`moon add dingyinpc/moon-board-ai@0.1.1` · 包文档：[mooncakes.io/docs/dingyinpc/moon-board-ai](https://mooncakes.io/docs/dingyinpc/moon-board-ai)
 > **专题文档**：[架构范围与外部包依赖边界 (`docs/SCOPE.md`)](docs/SCOPE.md) · [UCI / UCCI 协议符合性对照 (`docs/PROTOCOLS.md`)](docs/PROTOCOLS.md) · [AI 辅助开发与可解释性说明 (`docs/AI_USAGE.md`)](docs/AI_USAGE.md) · [验收核对说明 (`docs/ACCEPTANCE_NOTES.md`)](docs/ACCEPTANCE_NOTES.md)
 
 核心搜索层、SDK 与 Arena 层采用纯 MoonBit 零外部依赖设计。任意双人零和回合制棋类只需实现统一的 `@core.BoardGame` / `@core.EvaluatableGame` Trait，即可直接解锁四大搜索算法、4 档难度预设、悔棋/重做、Top-K 可解释走法提示、多算法自动竞技场、UCI/UCCI 协议以及浏览器零构建可视化对弈。
@@ -53,10 +53,10 @@ flowchart TB
 - **`arena/`**：多算法自动互打竞技场，支持自动交换先后手、全循环赛（Round-Robin）、先手胜率统计、平均每步节点数、Elo 差估算以及 Markdown / JSON 报表一键导出。
 
 ### 3. 三大棋类 + UCI / UCCI 协议 + 浏览器可视化对战台
-- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），补齐 FIDE 完整和棋裁决（逼和、50 步、三次重复、子力不足）、**零堆分配 `UInt64` 位棋盘结构评估**（中残局平滑插值、双象、叠兵/孤兵/通路兵、开放线车、王翼兵盾）、纯 MoonBit 经典开局库（`book.mbt`）、伪合法优先吃子静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
+- **国际象棋（`games/chess/` + `protocol/uci/`）**：复用社区位棋盘核心 [`L76148/moonchess`](https://github.com/L76148/moonchess)（Apache-2.0），支持常见和棋裁决（逼和、50 步、三次重复、子力不足）、**零堆分配 `UInt64` 位棋盘结构评估**（中残局平滑插值、双象、叠兵/孤兵/通路兵、开放线车、王翼兵盾）、纯 MoonBit 经典开局库（`book.mbt`）、伪合法优先吃子静态搜索，支持标准 **FEN** 导入导出与 **完整 UCI（April 2006）必需交互协议**（含 `searchmoves` 根着限制、`MultiPV`、`Ponder`/`ponderhit`、`mate`、`debug`/`register` 与异步 `go infinite` / `stop`）。
 - **中国象棋（`games/xiangqi/` + `protocol/ucci/`）**：复用社区象棋规则库 [`wbgxiaosu/xiangqi`](https://github.com/wbgxiaosu/xiangqi)（Apache-2.0），提供 90×14 增量 Zobrist 哈希、**长将判负（`长将`）、困毙判负与 FEN 60 回合自然限着**裁决、中英文纵线记谱双向解析（如 `"炮二平五"` / `"h2e2"`）、几何与战略评估（**士象全防线、双过河兵联动、中炮牵制、肋道车**）、纯 MoonBit 象棋开局库（`book.mbt`）与 **完整 UCCI（v3.0）必需交互协议**（含根着 `banmoves` / `searchmoves`、`probe`→`pophash`、`go draw`、`ponder`/`ponderhit`、`usemillisec`、`go depth infinite` 与异步 `stop`）。
 - **五子棋（`games/gomoku/`，纯自研）**：支持 `5×5 ~ 15×15` 可配置棋盘、增量 Zobrist 哈希、局部邻域候选剪枝、四方向棋型评估与 **纯 MoonBit 瞬时杀招及 VCF（连续冲四绝杀）求解器（`vcf.mbt`）**。
-- **零 Python 纯 MoonBit 浏览器与终端人机对弈 + 拖入 `.py` 零接触兼容（`bridge/web/` + `web/` + `bin/moon-studio.mjs` + `bin/moon-play.mjs`）**：利用 MoonBit `foreign_library` 将 8 个原生引擎、棋盘/棋子 SVG 矢量渲染（`bridge/web/assets.mbt`）与残局库全部编译为单文件 `web/engine.js`。统一入口 `bin/moon-studio.mjs` 在**无 Python 环境**下直接畅玩全套纯 MoonBit 人机与双 AI 观战；当本机装有 Python 时，拖入任意 `.py` 脚本（自动识别 `def choose_move(state)` 与 UCI/UCCI）即可**零接触自动配对 MoonBit Neon 并立即开打**。
+- **零 Python 纯 MoonBit 浏览器与终端人机对弈 + 拖入 `.py` 零接触兼容（`bridge/web/` + `web/` + `bin/moon-studio.mjs` + `bin/moon-play.mjs`）**：利用 MoonBit `foreign_library` 将 8 个原生引擎、棋盘/棋子 SVG 矢量渲染（`bridge/web/assets.mbt`）与残局库全部编译为单文件 `web/engine.js`。统一入口 `bin/moon-studio.mjs` 在**无 Python 环境**下直接畅玩全套纯 MoonBit 人机与双 AI 观战；当本机装有 Python 时，拖入可信的 `.py` 脚本（自动识别 `def choose_move(state)` 与 UCI/UCCI）即可**零接触自动配对 MoonBit Neon 并立即开打**。
 
 ---
 
@@ -125,7 +125,7 @@ moon-board-ai/
 
 | Rank | Engine | Games | W | D | L | Score% | Avg Nodes/Move |
 | :-: | :--- | :-: | :-: | :-: | :-: | :-: | :-: |
-| 1 | AlphaBeta-d2 | 6 | 6 | 0 | 0 | 100% | 173 |
+| 1 | AlphaBeta-d2 | 6 | 6 | 0 | 0 | 100% | 175 |
 | 2 | Greedy | 6 | 4 | 0 | 2 | 66% | 41 |
 | 3 | MCTS-40 | 6 | 1 | 1 | 4 | 25% | 41 |
 | 4 | Random | 6 | 0 | 1 | 5 | 8% | 1 |
@@ -133,6 +133,17 @@ moon-board-ai/
 ---
 
 ## 快速开始
+
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download/)（`moonc ≥ 1.0.0-rc3`）。JS 测试、网页对弈和协议入口还需 Node.js，本文使用 Node.js 24。外部 Python 脚本和对照基准另需 Python 3。
+
+```bash
+git clone https://github.com/dingyinpc/moon-board-ai.git
+cd moon-board-ai
+moon update
+moon run cmd/cli -- chess
+```
+
+国际象棋示例的首个残局应给出 `e2e8`。JS 后端也可以直接运行 `moon run cmd/cli --target js -- arena`。
 
 ### 1. 全后端检查与测试
 
@@ -210,7 +221,7 @@ moon run cmd/cli -- xfen "3k5/R8/9/8p/9/9/9/9/9/1R3K3 w - - 0 1" 2
 
 ```text
 > uci
-id name moon-board-ai 0.1.0
+id name moon-board-ai 0.1.1
 id author dingyinpc
 option name Depth type spin default 3 min 1 max 12
 option name Engine type combo default alphabeta var alphabeta var mcts var greedy var random
@@ -252,7 +263,7 @@ bestmove d2d4
 
 ```text
 > ucci
-id name moon-board-ai-xiangqi 0.1.0
+id name moon-board-ai-xiangqi 0.1.1
 id copyright MIT License (c) 2026 dingyinpc
 id author dingyinpc
 option depth type spin min 1 max 10 default 3
@@ -313,10 +324,12 @@ node bin/moon-play.mjs --game gomoku --engine hydrogen # 五子棋（含瞬时 V
 
 ### 5. 兼容外部 Python 脚本：拖入零接触对弈与 MoonBit 裁判 Elo 评测
 
-无需另外切换服务！同一个 `bin/moon-studio.mjs` 会在检测到本机 Python 3 时自动激活 `.py` 拖入沙盒；命令行互打裁判也已升级为纯 MoonBit 裁决与 Elo 统计的 `bin/moon-duel.mjs`：
+> **只导入可信脚本。** 外部 Python 脚本以当前用户权限在本机运行，默认拖入后会自动开始对弈。服务没有提供安全沙盒。
+
+`bin/moon-studio.mjs` 检测到 Python 3 后可导入脚本。命令行对战可使用 `bin/moon-duel.mjs` 进行 MoonBit 裁决与 Elo 统计。
 
 ```powershell
-# 1) 浏览器拖入任意 .py 脚本即可零接触自动开打（与纯 MoonBit 人机共用唯一入口！）
+# 1) 浏览器拖入可信的 .py 脚本即可零接触自动开打（与纯 MoonBit 人机共用唯一入口！）
 node bin/moon-studio.mjs --port 8080
 
 # 2) 一键复现编译态 MoonBit vs 纯 Python Alpha-Beta 速度对比（4.3x 加速，两步杀 24.9x）
