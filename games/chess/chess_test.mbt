@@ -80,3 +80,18 @@ test "Chess draw rules: stalemate, 50-move, threefold repetition, insufficient m
   assert_eq(rep.repetition_count(), 3)
   assert_eq(rep.outcome(), @core.GameOutcome::Draw)
 }
+
+///|
+test "Checkmate takes precedence over the 100th halfmove, quiet moves still draw" {
+  let start = @chess.ChessGame::from_fen(
+    "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 99 90",
+  ).unwrap()
+  let mate = play_uci_seq(start, ["d1d8"])
+  assert_eq(mate.halfmove_clock(), 100)
+  assert_eq(mate.outcome(), @core.GameOutcome::Win(@core.Side::First))
+  let reloaded = @chess.ChessGame::from_fen(mate.to_fen()).unwrap()
+  assert_eq(reloaded.outcome(), mate.outcome())
+  let quiet = play_uci_seq(start, ["d1d7"])
+  assert_eq(quiet.halfmove_clock(), 100)
+  assert_eq(quiet.outcome(), @core.GameOutcome::Draw)
+}

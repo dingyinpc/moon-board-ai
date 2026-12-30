@@ -118,3 +118,18 @@ test "Neutral win-rate evaluator calibrates Chess, Xiangqi, Gomoku, mates, and t
   let eg = @web.evaluate_position()
   assert_true(eg.contains("\"first_win_pct\":50"))
 }
+
+///|
+test "Web mate at halfmove 100 survives undo, redo and FEN reload" {
+  let start = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 99 90"
+  let end = "3R2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 100 90"
+  ignore(@web.create_game("chess", start))
+  let reply = @web.compute_ai("alphabeta", 2, 3, true)
+  assert_true(reply.contains("\"best_notation\":\"d1d8\""))
+  assert_true(reply.contains("\"outcome\":\"WinFirst\""))
+  assert_true(@web.undo_move(1).contains(start))
+  assert_true(@web.redo_move().contains(end))
+  assert_true(
+    @web.create_game("chess", end).contains("\"outcome\":\"WinFirst\""),
+  )
+}

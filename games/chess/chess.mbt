@@ -1,6 +1,6 @@
 ///|
 /// Immutable International Chess state wrapping `@moonchess.Position` (bitboard, perft-verified)
-/// with full FIDE draw adjudication (stalemate, 50-move rule, threefold repetition,
+/// with draw adjudication (stalemate, 50-move rule, threefold repetition,
 /// and insufficient material).
 #derive(Eq, @debug.Debug)
 pub struct ChessGame {
@@ -185,23 +185,19 @@ fn has_any_legal_chess_move(pos : @moonchess.Position) -> Bool {
 }
 
 ///|
-/// Computes FIDE game outcome: checkmate, stalemate, 50-move, threefold repetition, or insufficient material.
+/// Resolve mate and stalemate before applying the automatic draw thresholds.
 pub fn ChessGame::outcome(self : ChessGame) -> @core.GameOutcome {
-  if self.pos.halfmove_clock() >= 100 {
-    return Draw
-  }
-  if self.repetition_count() >= 3 {
-    return Draw
-  }
-  if self.is_insufficient_material() {
-    return Draw
-  }
+  // A quiet mating move can also advance the halfmove clock to 100.
   if !has_any_legal_chess_move(self.pos) {
     if self.pos.in_check(self.pos.turn()) {
       return Win(color_to_side(self.pos.turn().opposite()))
-    } else {
-      return Draw
     }
+    return Draw
+  }
+  if self.pos.halfmove_clock() >= 100 ||
+    self.repetition_count() >= 3 ||
+    self.is_insufficient_material() {
+    return Draw
   }
   Ongoing
 }

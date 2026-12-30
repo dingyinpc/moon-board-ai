@@ -121,3 +121,34 @@ test "Gomoku native tactical reflex & VCF solver finds win-in-1, forced block, 4
   assert_eq(g_rec.stone_count(), 2)
   assert_eq(g_rec.side_to_move(), @core.Side::First)
 }
+
+///|
+test "VCF respects search limits and keeps the board intact through a forced block" {
+  // j8 threatens k8. After White blocks, j5 or j9 makes an open vertical four.
+  let g = play_seq(@gomoku.GomokuGame::new(size=15), [
+    "g8", "f8", "h8", "a1", "i8", "a3", "j6", "a5", "j7", "a7",
+  ])
+  let hash = g.position_hash()
+  assert_true(g.find_vcf(max_nodes=0) is None)
+  assert_true(g.find_vcf(max_depth=2) is None)
+  let line = g.find_vcf(max_depth=3).unwrap()
+  assert_eq(line.length(), 3)
+  assert_eq(g.format_move(line[0]), "j8")
+  assert_eq(g.format_move(line[1]), "k8")
+  let last = g.format_move(line[2])
+  assert_true(last == "j5" || last == "j9")
+  assert_eq(g.position_hash(), hash)
+  assert_eq(g.stone_count(), 10)
+}
+
+///|
+test "VCF rejects an opponent open four and a finished game" {
+  let g = play_seq(@gomoku.GomokuGame::new(size=15), [
+    "g8", "a1", "h8", "a3", "i8", "a5", "j8",
+  ])
+  assert_true(g.find_vcf() is None)
+  let finished = play_seq(g, ["f8", "k8"])
+  assert_eq(finished.outcome(), @core.GameOutcome::Win(@core.Side::First))
+  assert_true(finished.find_vcf() is None)
+  assert_true(finished.find_tactical_move() is None)
+}

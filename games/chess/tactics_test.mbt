@@ -150,3 +150,16 @@ test "Chess strategic eval rewards passed pawns & open-file rooks, and opening b
   assert_true(upgraded.best_action is Some(_))
   assert_true(upgraded.stats.nodes < plain.stats.nodes)
 }
+
+///|
+test "AlphaBeta selects a mating rook move at the 50-move boundary" {
+  let game = @chess.ChessGame::from_fen(
+    "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 99 90",
+  ).unwrap()
+  let result = @alphabeta.search(
+    game,
+    config=@alphabeta.AlphaBetaConfig::new(max_depth=2),
+  )
+  assert_eq(result.best_notation, "d1d8")
+  assert_eq(@core.mate_in_moves(result.score), Some(1))
+}
